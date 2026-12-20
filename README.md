@@ -1,4 +1,4 @@
-# 折页 · FoldReader
+# foldreader · 折页
 
 面向 Android 手机和折叠屏的本地阅读器。使用 Java、Jetpack WindowManager 和 Android System WebView。支持 Android 8.0 及以上，建议更新系统 WebView 后使用。
 
