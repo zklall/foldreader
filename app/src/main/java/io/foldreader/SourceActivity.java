@@ -25,15 +25,14 @@ public final class SourceActivity extends BaseActivity {
     private String home;
     private boolean loadingBook;
 
-    private TextView action(String label, View.OnClickListener listener) {
-        TextView t = new TextView(this);
-        t.setText(label);
-        t.setTextColor(Color.parseColor("#184F48"));
-        t.setTextSize(16);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(14),0,dp(14),0);
-        t.setOnClickListener(listener);
-        return t;
+    private ImageButton action(int drawable, String label, View.OnClickListener listener) {
+        ImageButton button = new ImageButton(this);
+        button.setContentDescription(label);
+        button.setTooltipText(label);
+        button.setBackgroundResource(android.R.drawable.list_selector_background);
+        button.setImageResource(drawable);
+        button.setOnClickListener(listener);
+        return button;
     }
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
@@ -55,12 +54,16 @@ public final class SourceActivity extends BaseActivity {
         root.setOrientation(LinearLayout.VERTICAL);
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(action("关闭", v -> finish()), -2,-1);
-        domain = action("", v -> web.reload());
+        bar.addView(action(R.drawable.close, "关闭", v -> finish()), dp(48),-1);
+        domain = new TextView(this);
+        domain.setTextColor(Color.parseColor("#202B28"));
+        domain.setGravity(Gravity.CENTER);
+        domain.setTextDirection(View.TEXT_DIRECTION_LTR);
         domain.setTextSize(14);
         domain.setMaxLines(2);
         bar.addView(domain,new LinearLayout.LayoutParams(0,-1,1));
-        bar.addView(action("首页", v -> web.loadUrl(home)), -2,-1);
+        bar.addView(action(R.drawable.refresh, "刷新", v -> web.reload()), dp(48),-1);
+        bar.addView(action(R.drawable.home, "首页", v -> web.loadUrl(home)), dp(48),-1);
         root.addView(bar,-1,dp(54));
         progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         root.addView(progress,-1,dp(3));
@@ -132,13 +135,13 @@ public final class SourceActivity extends BaseActivity {
         String labels = subjects.isEmpty() ? "" : "\n\n书源标签 · " +
                 String.join("、", subjects.subList(0,Math.min(4,subjects.size()))) +
                 (subjects.size() > 4 ? "…" : "");
-        new AlertDialog.Builder(this).setTitle("下载到本地书架")
+        new AlertDialog.Builder(this).setIcon(R.drawable.download).setTitle("下载到书架")
             .setMessage(name + "\n" + Uri.parse(url).getHost() + labels)
             .setNegativeButton("取消",null)
             .setPositiveButton("下载", (d,i) -> {
                 loadingBook = true;
                 progress.setIndeterminate(true);
-                domain.setText("下载中，请稍候");
+                domain.setText("下载中…");
                 IO.execute(() -> download(url,ua,name,ref,subjects));
             }).show();
     }

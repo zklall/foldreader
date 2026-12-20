@@ -23,13 +23,13 @@ function openBook(b,pos){
   document.body.classList.add('reading')
   reader.innerHTML=`<div class="row top">${btn('leave','back','返回')}
     <span class="name">${esc(b.title)}</span>
-    <button data-act="settings" class="icon font">Aa</button>
+    ${btn('settings','text','阅读设置')}
     ${btn('bookmark','mark','添加书签')}</div>
     <div id="viewport"><div id="flow"></div></div>
     <div id="folios"></div>
     <div class="row controls">${btn('toc','list','目录和进度')}
-    ${btn('prev','back','上一页')}<button id="stats" data-act="toc"></button>${btn('next','next','下一页')}
-    ${btn('marks','book','本书书签')}</div>`
+    ${btn('prev','back','上一页')}<button id="stats" data-act="toc" aria-label="阅读进度"></button>${btn('next','next','下一页')}
+    ${btn('marks','marks','本书书签')}</div>`
   let touch
   const pane=$('#viewport')
   pane.ontouchstart=e=>{touch=e.touches.length===1?e.touches[0]:null}
@@ -202,7 +202,9 @@ function display(pos){
   save()
   const mark=reader.querySelector('.mark')
   mark.classList.toggle('on',data.marks.some(m=>m.pos===pos))
-  mark.parentElement.setAttribute('aria-label',mark.classList.contains('on')?'取消书签':'添加书签')
+  mark.parentElement.title=mark.classList.contains('on')?'取消书签':'添加书签'
+  mark.parentElement.setAttribute('aria-label',mark.parentElement.title)
+  mark.parentElement.setAttribute('aria-pressed',String(mark.classList.contains('on')))
   $('#stats').textContent=percentRead+'%'
   reader.querySelector('[data-act=prev]').disabled=page===0&&(isPdf()||group.start===0)
   reader.querySelector('[data-act=next]').disabled=end===(isPdf()?current.pages:current.length)
@@ -242,8 +244,11 @@ function bookmark(){
 function marks(local){
   const all=(local?[current]:books).flatMap(b=>info(b).marks.map(m=>({m,b}))).sort((a,b)=>b.m.time-a.m.time)
   const html=all.map(({m,b})=>`<div class="row entry" data-id="${b.id}" data-pos="${m.pos}">
-    <button data-act="jump"><h3>${esc(b.title)}</h3><small>${esc(m.label)} · ${m.percent}%</small></button>
-    ${btn('unmark','close','移除书签')}</div>`).join('')||
+    <button data-act="jump">${local?icon('mark'):cover(b)}
+      <div class="meta"><h3>${esc(local?m.label:b.title)}</h3>${local?'':`<small>${esc(m.label)}</small>`}</div>
+      <span class="amount">${m.percent}%</span>
+    </button>
+    ${btn('unmark','trash','移除书签')}</div>`).join('')||
     `<div class="empty">${icon('mark')}<p>还没有书签</p></div>`
   if(local)modal('本书书签',html)
   else $('#view').innerHTML=html
@@ -262,18 +267,20 @@ function readerEvent(act,el,b){
       return marks(!!current)
     case 'toc':{
       const max=(isPdf()?current.pages:current.length)-1
-      modal('阅读进度',`<input type="range" min="0" max="${max}" value="${position}" aria-label="阅读进度" id="seek">`+
-        (isPdf()?`<p class="details">${position+1} / ${current.pages}</p>`:current.chapters.map((c,i)=>current.chapters[i-1]?.name===c.name?'':`<button data-act="jump" data-pos="${c.start}" class="choice">${esc(c.name)}</button>`).join('')))
+      modal(isPdf()?'进度':'目录',`<input type="range" min="0" max="${max}" value="${position}" aria-label="阅读进度" id="seek">`+
+        (isPdf()?`<p class="details">${position+1} / ${current.pages}</p>`:current.chapters.map((c,i)=>current.chapters[i-1]?.name===c.name?'':`<button data-act="jump" data-pos="${c.start}" class="choice">${esc(c.name)}${icon('next')}</button>`).join('')))
       $('#seek').onchange=e=>{dismiss();load(+e.target.value)}
       return
     }
     case 'settings':
-      modal('阅读设置',`${isPdf()?'':`<div class="row"><span>字号</span><button class="icon" data-act="smaller">A−</button><span id="pt">${state.font||19}</span><button class="icon" data-act="larger">A+</button></div>`}
-        <div class="themes">${['原纸','暖黄','夜间'].map((t,i)=>`<button data-act="theme" data-theme="${['paper','warm','night'][i]}">${t}</button>`).join('')}</div>
-        <h3>本书阅读顺序</h3>
-        <div class="order">
-          <button data-act="order" data-order="ltr" aria-pressed="${!reversed()}"><span>1 │ 2</span>从左到右</button>
-          <button data-act="order" data-order="rtl" aria-pressed="${reversed()}"><span>2 │ 1</span>从右到左</button>
+      modal('阅读设置',`${isPdf()?'':`<div class="font-size row"><span>字号</span>
+          ${btn('smaller','minus','减小字号')}<output id="pt">${state.font||19}</output>${btn('larger','add','增大字号')}</div>`}
+        <div class="themes">${[['paper','原纸','paper'],['warm','暖纸','sun'],['night','夜间','moon']].map(
+          ([theme,label,pic])=>`<button data-act="theme" data-theme="${theme}" aria-pressed="${(state.theme||'paper')===theme}">${icon(pic)}${label}</button>`).join('')}</div>
+        <h3>翻页方向</h3>
+        <div class="duo order">
+          <button data-act="order" data-order="ltr" aria-pressed="${!reversed()}"><span>1 ${icon('forward')} 2</span>从左到右</button>
+          <button data-act="order" data-order="rtl" aria-pressed="${reversed()}"><span>2 ${icon('forward')} 1</span>从右到左</button>
         </div>`)
       return
     case 'order':

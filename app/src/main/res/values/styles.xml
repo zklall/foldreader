@@ -1,7 +1,7 @@
 <resources>
     <style name="BaseTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#20584F</item>
+        <item name="android:colorAccent">#23584E</item>
         <item name="android:windowBackground">#FAF9F4</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:statusBarColor">#FAF9F4</item>

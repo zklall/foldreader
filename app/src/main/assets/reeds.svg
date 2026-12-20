@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 210 300">
+<defs>
+ <linearGradient id="g" x2="0" y2="1"><stop stop-color="#f5e7d0"/><stop offset="1" stop-color="#dec5a3"/></linearGradient>
+ <g id="bird"><path fill="#252623" d="M-38 -23Q-20 -17 -1 -3Q14 -22 35 -19Q8 -11 4 0L11 6L3 3L-1 13L-3 4Q-14 -8 -38 -23"/></g>
+ <g id="grass"><path d="M-5 40Q-5 -39 38 -120Q-3 -59 -9 49M-5 31Q22 -66 70 -69Q6 -31 -5 31M-5 27Q-18 -71 -35 -80Q-9 -67 -5 27M-6 28Q30 -13 64 -11Q36 -3 -6 28M-9 36Q0 -89 8 -98Q-8 -83 -9 36"/></g>
+</defs>
+<path fill="url(#g)" d="M0 0h210v300H0z"/>
+<use xlink:href="#bird" transform="translate(63 116) rotate(12) scale(.84)"/>
+<use xlink:href="#bird" transform="translate(96 82) rotate(-15) scale(.42)"/>
+<g fill="#816c4e" opacity=".48"><use xlink:href="#grass" transform="translate(90 299) scale(.8) rotate(10)"/><use xlink:href="#grass" transform="translate(128 291) scale(.73) rotate(-32)"/><use xlink:href="#grass" transform="translate(189 266) scale(.9) rotate(-13)"/></g>
+<g fill="#40372b"><use xlink:href="#grass" transform="translate(13 272) scale(1.17) rotate(4)"/><use xlink:href="#grass" transform="translate(75 306) scale(1.06) rotate(30)"/><use xlink:href="#grass" transform="translate(166 301) scale(.72) rotate(12)"/></g>
+<g fill="none" stroke="#373834"><path d="M23 300Q32 198 93 159M157 302Q167 240 211 201"/><path stroke-width="4" d="M76 175Q90 159 104 151M190 221L215 195"/></g>
+</svg>
