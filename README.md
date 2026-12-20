@@ -10,9 +10,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/empty.png" width="30%" alt="开发版手机书架，可从本地导入或从书源下载">
+  <img src="docs/empty.png" width="30%" alt="手机书架，可从本地导入或从书源下载">
   <img src="docs/fold.png" width="64%" alt="折叠屏展开后，正文从左页接续到右页，避开中间折痕"><br>
-  <em>开发版预览 · 手机书架与折叠屏双页阅读</em>
+  <em>手机书架与折叠屏双页阅读</em>
 </p>
 
 ## 阅读
