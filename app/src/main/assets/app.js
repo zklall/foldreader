@@ -5,6 +5,12 @@ const state=JSON.parse(localStorage.getItem('library')||'{}')
 state.books??={}
 let tab='shelf',books=[],category='',keyword='',searching=false,editing,toastTimer
 const save=()=>localStorage.setItem('library', JSON.stringify(state))
+// The old bundled books used short IDs. Imported files always use a SHA-256 ID.
+const legacyIds=['hills','moon','poems']
+if(legacyIds.some(id=>id in state.books)){
+  for(const id of legacyIds)delete state.books[id]
+  save()
+}
 const info=b=>state.books[b.id]??={marks:[]}
 const genres=[
   ['科幻',/科幻|科学幻想|science[- ]fiction|sci[- ]?fi\b|space opera|cyberpunk/i],
@@ -37,7 +43,7 @@ const genreNames=()=>[...new Set([...genres.map(([name])=>name),...books.flatMap
 let chosen
 const percent=b=>info(b).percent??0
 function refresh(){
-  books=[...JSON.parse(Device.books()), ...samples].filter(b=>!info(b).hidden)
+  books=JSON.parse(Device.books())
     .sort((a,b)=>(info(b).read||b.added||0)-(info(a).read||a.added||0))
 }
 function notify(s){
@@ -63,8 +69,7 @@ function dismiss(){
   $('#sheet').replaceChildren()
 }
 function inkCover(b){
-  const sample=samples.findIndex(x=>x.id===b.id)
-  const index=sample<0?parseInt(b.id.slice(0,2),16)%3:sample
+  const index=parseInt(b.id.slice(0,2),16)%3
   const short=Array.from(b.title).slice(0,9).join('')
   return `<div class="cover c${index}" aria-hidden="true"><strong>${esc(short)}</strong></div>`
 }
@@ -130,8 +135,8 @@ function results(){
         ${info(b).read?`<span class="amount">${percent(b)}%</span>`:''}
       </div>
     </button>${btn('edit','more','管理书籍')}</article>`).join('') ||
-    `<div class="empty">${icon('book')}<p>${category&&!q?'暂无「'+esc(category)+'」':books.length?'未找到书籍':'书架为空'}</p>
-    <button class="primary" data-act="${q||category?'online':'pick'}">${q||category?icon('source')+'搜索书源':icon('file')+'导入'}</button></div>`
+    `<div class="empty">${icon('book')}<p>${category&&!q?'暂无「'+esc(category)+'」':'未找到书籍'}</p>
+    <button class="primary" data-act="online">${icon('source')}搜索书源</button></div>`
 }
 function render(){
   refresh()
@@ -139,14 +144,27 @@ function render(){
   $('#nav').innerHTML=nav.map(([k,v])=>`<button ${tab===k?'aria-current="page"':''} data-act="${k}">${icon(k)}${v}</button>`).join('')
   const onShelf=tab==='shelf'
   const title=onShelf?'折页':nav.find(v=>v[0]===tab)[1]
-  const actions=onShelf?(searching?'':btn('preferences','gear','设置')+btn('search','search','搜索'))+btn('add','add','添加书籍','round'):
-    tab==='source'&&state.host?btn('logout','logout','清除登录'):''
+  let actions=''
+  if(onShelf){
+    if(!searching)actions+=btn('preferences','gear','设置')
+    if(books.length){
+      if(!searching)actions+=btn('search','search','搜索')
+      actions+=btn('add','add','添加书籍','round')
+    }
+  }else if(tab==='source'&&state.host)actions=btn('logout','logout','清除登录')
   $('#app').innerHTML=`<header class="row"><h1>${onShelf?'<i class="logo" aria-hidden="true"></i>':''}${title}</h1>
     ${actions}</header><div id="view"></div>`
   if(tab==='mark') return marks(false)
   if(tab==='source') return source()
+  if(!books.length){
+    $('#view').innerHTML=`<section class="first-book" aria-label="空书架">
+      <button class="primary" data-act="pick">${icon('file')}本地导入</button>
+      <button class="primary" data-act="source">${icon('source')}书源下载</button>
+    </section>`
+    return
+  }
   const field=`<div class="input">${icon('search')}<input id="q" aria-label="搜索书架" type="search" placeholder="书名、作者、#标签" value="${esc(keyword)}">${btn('search','close','结束搜索')}</div>`
-  $('#view').innerHTML=`${searching?field:books.length?hero(books[0]):''}
+  $('#view').innerHTML=`${searching?field:hero(books[0])}
     <div class="row heading"><h2>书架 <span id="count"></span></h2>${btn('categories','filter','文学分类')}${btn('view',state.list?'grid':'list',state.list?'网格视图':'列表视图')}</div>
     <div id="chips">${chips()}</div>
     <section id="grid" class="${state.list?'list':''}"></section>`
@@ -247,7 +265,7 @@ function edit(b){
     <details class="genres"><summary>${icon('grid')}分类<span id="selected">${esc((chosen||automaticGenres(b)).join('、'))}</span>${icon('next')}</summary>
     <div id="picker" class="tiles">${genrePicker()}</div></details>
     ${tagRow('Z-Library',b.sourceTags)}
-    ${tagRow(b.added?'EPUB':'选集',b.tags)}
+    ${tagRow(b.format,b.tags)}
     <div class="input">${icon('tag')}<input id="tags" aria-label="自定义标签" placeholder="添加标签" value="${esc((info(b).tags||[]).join('，'))}"></div>
     <div class="actions">${btn('delete','trash','移除书籍')}<button class="primary" data-act="saveTags">${icon('check')}保存</button></div>`)
 }
@@ -311,8 +329,8 @@ document.addEventListener('click',e=>{
       save();category='';dismiss();return render()
     case 'delete':return modal('移除这本书？',`<p>本地副本、书签和进度将一同移除。</p><button class="primary full" data-act="confirm">${icon('trash')}确认移除</button>`)
     case 'confirm':
-      if(editing.added){Device.remove(editing.id);delete state.books[editing.id]}
-      else state.books[editing.id]={hidden:true,marks:[]}
+      Device.remove(editing.id)
+      delete state.books[editing.id]
       save();return switchTab('shelf')
     case 'open':return openBook(b)
     default:readerEvent(act,el,b)

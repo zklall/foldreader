@@ -131,6 +131,10 @@ details[open] .next{transform:rotate(90deg)}
 .tags button{padding:6px 11px;background:var(--soft);border-radius:14px;font-size:13px;overflow-wrap:anywhere}
 .actions{gap:16px;margin-top:18px}
 .actions .primary{flex:1;min-height:48px}
+.first-book{display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:12px;min-height:calc(90vh - 160px)}
+.first-book:before{content:'';flex-basis:100%;height:clamp(110px,26vh,260px);margin-bottom:16px;background:url(hills.svg) center/contain no-repeat;mix-blend-mode:multiply;mask-image:radial-gradient(ellipse closest-side,#000 44%,transparent);-webkit-mask-image:radial-gradient(ellipse closest-side,#000 44%,transparent)}
+.first-book button{padding-inline:16px}
+.first-book button+button{color:var(--pine);background:var(--jade)}
 .empty{grid-column:1/-1;text-align:center;padding:9vh 0;color:var(--muted)}
 .empty>.i{width:36px;height:36px}
 .empty p{margin:12px 0}

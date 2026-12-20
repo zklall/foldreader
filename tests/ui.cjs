@@ -1,6 +1,21 @@
 const {chromium}=require('playwright')
 const fs=require('fs'), assert=require('node:assert/strict')
 const assets=__dirname+'/../app/src/main/assets/'
+// Test-only reading material, served through the same local routes as imported files.
+const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修钟表的小店，门口挂着一只没有指针的钟。林夏把车停在屋檐下，抖了抖雨衣上的水。
+“还修收音机吗？”
+柜台后面的人没有抬头，伸手往右边指了指。那边摆着一排旧木架，架子上的东西都系着蓝线。她从帆布包里取出父亲留下的小收音机，在架子上找了个空位。
+“什么毛病？”
+“只在晚上六点响。”
+老人终于抬起头来。他摘掉右眼上的放大镜，朝窗外望了望。河对岸的灯还没亮，码头上有两个孩子蹲在水边，拿树枝拨弄着一只搁浅的纸船。
+“那就再等五分钟吧。”他说。
+屋子里有上百只钟。林夏这才发现，所有的秒针都走得一样齐。她正要开口，木架上忽然响起一阵很轻的沙沙声，像是有人在远处翻动一张旧报纸。
+接着，她听见了汽笛声。
+那是老渡轮离岸前的两声短笛。新桥通车以后，老渡轮就被拖去了下游的船厂。如今往返两岸的只有一条载客十几人的小船，船上连喇叭都没有。
+“听得出是哪一年吗？”
+她摇摇头。收音机里有人在报站，声音隔着很远的水面传来。她把耳朵凑近了一些，听见那人叫了她的小名。
+老人从柜台底下取出一本厚厚的登记簿，在她面前摊开。纸页已经泛黄，最上面一行是父亲熟悉的笔迹。
+窗外，两个孩子终于把纸船送回了河心。它在一圈圈细小的波纹里转了个弯，慢慢向桥下漂去。`
 ;(async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium',args:['--no-sandbox']})
  try {
@@ -17,6 +32,7 @@ const assets=__dirname+'/../app/src/main/assets/'
    return r.fulfill({status:404,body:''})
   }
   if(path.includes('/page'))return r.fulfill({path:assets+'hills.svg'})
+  if(path==='/'+ '0'.repeat(64)+'/part0')return r.fulfill({body:excerpt.repeat(3)})
   if(path.includes('part0'))return r.fulfill({body:'一二三四五六七八九十'.repeat(1450)})
   return r.fulfill({path:assets+path.slice(1)})
  })
@@ -32,7 +48,8 @@ const assets=__dirname+'/../app/src/main/assets/'
  }
  window.Device={
   books:()=>localStorage.fixture||'[]',source:(host,query)=>window.last=[host,query],
-  pick(){},clearSession(){},remove(){},exit(){}
+  pick(){window.picked=true},clearSession(){},exit(){},
+  remove(id){localStorage.fixture=JSON.stringify(JSON.parse(localStorage.fixture).filter(b=>b.id!==id))}
  }})
  const width=async()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)
  const click=a=>page.locator('[data-act="'+a+'"]:visible').first().click()
@@ -46,7 +63,16 @@ const assets=__dirname+'/../app/src/main/assets/'
  }
  const evalPage=s=>page.evaluate(s)
  await page.goto('https://reader.invalid/index.html')
- await snap('shelf')
+ await snap('empty')
+ assert.equal(await page.locator('article,.hero,#chips').count(),0)
+ await click('pick')
+ assert(await evalPage('picked'))
+ await click('source')
+ await page.waitForSelector('#host')
+ await click('shelf')
+ await click('mark')
+ assert.equal(await page.locator('.entry').count(),0)
+ await click('shelf')
  assert.deepEqual(await page.locator('#nav button').allTextContents(),['书架','书源','书签'])
  assert.equal(await evalPage('checks'),1)
  await evalPage('checkUpdates(true)')
@@ -81,6 +107,30 @@ const assets=__dirname+'/../app/src/main/assets/'
  await click('dismiss')
  await evalPage("updateView('ready','','1.5.0',100)")
  assert.equal(await page.locator('#update-panel').count(),0)
+ const files=['渡口来信','夜航手记','白塔以北'].map((title,i)=>({
+  title,id:String(i).repeat(64),added:1000-i,format:'EPUB',tags:[['小说','散文','历史小说'][i]],
+  length:excerpt.length*3,chapters:[{name:'第一章  旧钟表店',start:0,size:excerpt.length*3}]
+ }))
+ const kept={marks:[{label:'我的书签',pos:21,percent:7,time:1}],position:21,tags:['保留'],percent:7}
+ await page.evaluate(({files,kept})=>{
+  localStorage.fixture=JSON.stringify(files.slice(0,1))
+  state.books={hills:{marks:[{pos:1}]},moon:{hidden:true},poems:{marks:[]},[files[0].id]:kept}
+  save()
+ },{files,kept})
+ await page.reload()
+ assert.deepEqual(await evalPage('JSON.parse(localStorage.library).books'),{[files[0].id]:kept})
+ assert.equal(await page.locator('article').count(),1)
+ await click('mark')
+ assert.equal(await page.locator('.entry').count(),1)
+ await click('shelf')
+ await click('edit');await click('delete');await click('confirm')
+ assert.equal(await page.locator('.first-book').count(),1)
+ assert.deepEqual(await evalPage('JSON.parse(localStorage.library).books'),{})
+ await page.reload()
+ assert.equal(await page.locator('article,.hero').count(),0)
+ await page.evaluate(files=>{localStorage.fixture=JSON.stringify(files);imported()},files)
+ await page.locator('#toast').waitFor({state:'hidden'})
+ await snap('shelf')
  await click('add')
  await snap('add')
  await click('dismiss')
@@ -118,6 +168,7 @@ const assets=__dirname+'/../app/src/main/assets/'
  await click('search');await page.fill('#q','#旅行')
  assert.equal(await page.locator('article').count(),1)
  await click('open')
+ await page.waitForFunction(()=>loaded)
  await snap('book')
  await click('next')
  const pos=await evalPage('position')

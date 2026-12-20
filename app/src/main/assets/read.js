@@ -100,12 +100,9 @@ async function load(pos,fromEnd=false){
   try{
     for(const part of group.parts){
       const i=b.chapters.indexOf(part)
-      let text=part.text
-      if(text===undefined){
-        const r=await fetch(`/${b.id}/part${i}`)
-        if(!r.ok)throw Error()
-        text=await r.text()
-      }
+      const r=await fetch(`/${b.id}/part${i}`)
+      if(!r.ok)throw Error()
+      const text=await r.text()
       if(request!==version)return
       const section=document.createElement('section')
       if(part.name!==b.chapters[i-1]?.name&&part.name!==b.title&&!text.startsWith(part.name)){
