@@ -11,7 +11,7 @@ h1,h2,h3,p{margin:0}h1,h2{font-family:var(--serif);line-height:1.35}
 h1{font-size:27px;letter-spacing:.08em;display:flex;align-items:center;gap:11px}
 h2{font-size:21px;overflow-wrap:anywhere}
 h3{font-size:15px;font-weight:600}
-small,.hint{color:var(--muted);font-size:13px;font-weight:400}
+small,.details{color:var(--muted);font-size:13px;font-weight:400}
 .i{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
 .icon,.primary,.outline,.choice,.chip,.link,.danger{display:inline-flex;align-items:center;justify-content:center;gap:9px;min-height:44px}
 .icon{width:42px;flex:none}
@@ -72,7 +72,6 @@ nav button.active .i{stroke-width:2.1;fill:#24564b19}
 #sheet .row .icon{margin-right:-9px}
 .choice,.full{width:100%;min-height:48px}
 .choice{justify-content:start;min-height:60px;border-top:1px solid var(--line)}
-.choice small{margin-left:auto}
 .primary,.outline{background:var(--green);border-radius:13px;padding:10px 18px;color:white;font-weight:500}
 .full{margin-top:15px}
 .outline{background:none;border:1px solid var(--green);color:var(--green)}
@@ -85,7 +84,7 @@ label{display:block;margin-top:24px;font-weight:550}
 label input{font-weight:400}
 #toast{position:fixed;bottom:15%;left:50%;transform:translateX(-50%);z-index:9;background:#21322ef5;color:white;padding:11px 18px;border-radius:20px;width:max-content;max-width:92%}
 .sourceHero{padding:32px 22px}
-.sourceHero p,.hint{margin-top:10px;font-size:13px}
+.details{margin-top:10px;font-size:13px}
 .sourceHero h2{font-size:26px}
 #remote{border-top:1px solid var(--line);margin-top:26px}
 .empty{grid-column:1/-1;text-align:center;padding:10vh 0;color:var(--muted)}
@@ -97,7 +96,7 @@ label input{font-weight:400}
   .hero strong{max-width:58%}
   #shade{align-items:center}
   #sheet{border-radius:20px}
-  label,#remote,.full,.hint{max-width:620px}
+  label,#remote,.full,.details{max-width:620px}
 }
 @media(max-width:340px){#grid{grid-template-columns:1fr 1fr}.hero{padding:18px}.hero strong{font-size:22px}}
 .reading{overflow:hidden}
@@ -136,7 +135,7 @@ label input{font-weight:400}
 .wrap{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
 .wrap .chip{min-height:37px;padding:6px 14px}
 .groupTitle{margin-top:22px}
-#sheet .hint{overflow-wrap:anywhere}
+#sheet .details{overflow-wrap:anywhere}
 #reader.spread:before{content:'';position:absolute;top:0;bottom:0;left:50%;width:42px;transform:translateX(-50%);pointer-events:none;background:linear-gradient(90deg,transparent,#4233180b 39%,#34281224 49%,#fff3 52%,#4735140a 67%,transparent)}
 #reader .controls{position:relative}
 #stats{order:2}

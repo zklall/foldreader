@@ -133,7 +133,7 @@ public final class SourceActivity extends BaseActivity {
                 String.join("、", subjects.subList(0,Math.min(4,subjects.size()))) +
                 (subjects.size() > 4 ? "…" : "");
         new AlertDialog.Builder(this).setTitle("下载到本地书架")
-            .setMessage(name + "\n" + Uri.parse(url).getHost() + labels + "\n\n仅下载你有权使用的书籍。")
+            .setMessage(name + "\n" + Uri.parse(url).getHost() + labels)
             .setNegativeButton("取消",null)
             .setPositiveButton("下载", (d,i) -> {
                 loadingBook = true;

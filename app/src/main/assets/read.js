@@ -244,7 +244,7 @@ function marks(local){
   const html=all.map(({m,b})=>`<div class="row entry" data-id="${b.id}" data-pos="${m.pos}">
     <button data-act="jump"><h3>${esc(b.title)}</h3><small>${esc(m.label)} · ${m.percent}%</small></button>
     ${btn('unmark','close','移除书签')}</div>`).join('')||
-    `<div class="empty">${icon('mark')}<p>还没有书签</p><small>阅读时轻点右上角的书签图标</small></div>`
+    `<div class="empty">${icon('mark')}<p>还没有书签</p></div>`
   if(local)modal('本书书签',html)
   else $('#view').innerHTML=html
 }
@@ -262,21 +262,19 @@ function readerEvent(act,el,b){
       return marks(!!current)
     case 'toc':{
       const max=(isPdf()?current.pages:current.length)-1
-      modal('阅读进度',`<input type="range" min="0" max="${max}" value="${position}" aria-label="阅读进度" id="seek">
-        <p class="hint">${isPdf()?'第 '+(position+1)+' 页，共 '+current.pages+' 页':'拖动滑块跳转，或选择章节'}</p>`+
-        (isPdf()?'':current.chapters.map((c,i)=>current.chapters[i-1]?.name===c.name?'':`<button data-act="jump" data-pos="${c.start}" class="choice">${esc(c.name)}</button>`).join('')))
+      modal('阅读进度',`<input type="range" min="0" max="${max}" value="${position}" aria-label="阅读进度" id="seek">`+
+        (isPdf()?`<p class="details">${position+1} / ${current.pages}</p>`:current.chapters.map((c,i)=>current.chapters[i-1]?.name===c.name?'':`<button data-act="jump" data-pos="${c.start}" class="choice">${esc(c.name)}</button>`).join('')))
       $('#seek').onchange=e=>{dismiss();load(+e.target.value)}
       return
     }
     case 'settings':
-      modal('阅读设置',`${isPdf()?'<p>双指缩放 PDF 页面</p>':`<div class="row"><span>字号</span><button class="icon" data-act="smaller">A−</button><span id="pt">${state.font||19}</span><button class="icon" data-act="larger">A+</button></div>`}
+      modal('阅读设置',`${isPdf()?'':`<div class="row"><span>字号</span><button class="icon" data-act="smaller">A−</button><span id="pt">${state.font||19}</span><button class="icon" data-act="larger">A+</button></div>`}
         <div class="themes">${['原纸','暖黄','夜间'].map((t,i)=>`<button data-act="theme" data-theme="${['paper','warm','night'][i]}">${t}</button>`).join('')}</div>
         <h3>本书阅读顺序</h3>
         <div class="order">
           <button data-act="order" data-order="ltr" aria-pressed="${!reversed()}"><span>1 │ 2</span>从左到右</button>
           <button data-act="order" data-order="rtl" aria-pressed="${reversed()}"><span>2 │ 1</span>从右到左</button>
-        </div>
-        <p class="hint">${reversed()?'先读右页，再读左页。向右滑或点左侧翻到下一组。':'先读左页，再读右页。向左滑或点右侧翻到下一组。'}点中间隐藏工具栏。</p>`)
+        </div>`)
       return
     case 'order':
       info(current).order=el.dataset.order

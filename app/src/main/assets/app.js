@@ -140,13 +140,11 @@ function render(){
   }
 }
 function source(){
-  $('#view').innerHTML=`<div class="sourceHero"><h2>Z-Library</h2><p>在站内登录，下载后离线阅读</p></div>
-    <label>书源地址<input id="host" type="url" placeholder="输入你信任的 HTTPS 域名" value="${esc(state.host)}" autocapitalize="none"></label>
-    <p class="hint">请核对域名后再登录。密码由站点处理，登录状态保存在此设备。</p>
+  $('#view').innerHTML=`<div class="sourceHero"><h2>Z-Library</h2></div>
+    <label>书源地址<input id="host" type="url" placeholder="HTTPS 域名" value="${esc(state.host)}" autocapitalize="none"></label>
     <button class="primary full" data-act="login">登录 / 打开 Z-Library ${icon('next')}</button>
-    <form id="remote"><label>站内搜索<input id="query" type="search" placeholder="输入书名、作者或关键词" value="${esc(keyword)}"></label>
+    <form id="remote"><label>站内搜索<input id="query" type="search" placeholder="书名、作者或关键词" value="${esc(keyword)}"></label>
     <button class="full outline">${icon('search')} 搜索书源</button></form>
-    <p class="hint">如站内搜索地址已变更，可从首页搜索。选择 EPUB、PDF 或 TXT 下载，确认后将加入书架。</p>
     <button class="link" data-act="logout">清除书源登录信息</button>`
   $('#remote').onsubmit=e=>{e.preventDefault();connect($('#query').value)}
 }
@@ -162,13 +160,12 @@ function connect(q){
 }
 function edit(b){
   editing=b;chosen=info(b).categories?.slice()
-  modal(b.title,`<p class="hint">${esc(b.author)} · ${b.format} · ${b.bytes?(b.bytes/1048576).toFixed(2)+' MB':'内置选集'}</p>
-    ${b.sourceTags?.length?`<p class="hint">Z-Library 标签 · ${esc(b.sourceTags.join('、'))}</p>`:''}
-    ${b.tags?.length?`<p class="hint">${b.added?'EPUB 主题':'选集标签'} · ${esc(b.tags.join('、'))}</p>`:''}
-    <h3 class="groupTitle">文学分类 <small>可多选</small></h3>
-    <p class="hint">自动识别 · ${esc(automaticGenres(b).join('、'))}</p>
+  modal(b.title,`<p class="details">${esc(b.author)} · ${b.format} · ${b.bytes?(b.bytes/1048576).toFixed(2)+' MB':'内置选集'}</p>
+    ${b.sourceTags?.length?`<p class="details">Z-Library 标签 · ${esc(b.sourceTags.join('、'))}</p>`:''}
+    ${b.tags?.length?`<p class="details">${b.added?'EPUB 主题':'选集标签'} · ${esc(b.tags.join('、'))}</p>`:''}
+    <h3 class="groupTitle">文学分类</h3>
     <div id="picker" class="wrap">${genrePicker()}</div>
-    <label>自定义标签<input id="tags" value="${esc((info(b).tags||[]).join('，'))}" placeholder="用逗号分隔多个标签"></label>
+    <label>自定义标签<input id="tags" value="${esc((info(b).tags||[]).join('，'))}"></label>
     <button class="primary full" data-act="saveTags">保存分类和标签</button>
     <button class="danger" data-act="delete">从书架移除</button>`)
 }
@@ -206,7 +203,7 @@ document.addEventListener('click',e=>{
     case 'online':keyword=keyword.trim()||category;tab='source';return render()
     case 'login':return connect('')
     case 'logout':Device.clearSession();return
-    case 'add':return modal('添加书籍',`<button class="choice" data-act="pick">${icon('file')}本地导入 <small>EPUB / PDF / TXT</small></button>
+    case 'add':return modal('添加书籍',`<button class="choice" data-act="pick">${icon('file')}本地导入</button>
       <button class="choice" data-act="source">${icon('source')}从 Z-Library 下载</button>`)
     case 'edit':return edit(b)
     case 'saveTags':
