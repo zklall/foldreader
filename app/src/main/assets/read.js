@@ -1,0 +1,259 @@
+'use strict'
+const reader=$('#reader')
+let current,position,hinge=null,spread=1,group,turns=[],page=0,request=0,loaded=false
+const isPdf=()=>current.format==='PDF'
+function fold(rect){
+  hinge=rect?.map(x=>Math.round(x/devicePixelRatio))
+  if(current)resizeReader()
+}
+function closeBook(){
+  request++;current=null;loaded=false;dismiss()
+  reader.innerHTML='';reader.hidden=true
+  document.body.classList.remove('reading')
+  render()
+}
+function openBook(b,pos){
+  current=b;loaded=false;dismiss()
+  position=pos??info(b).position??0
+  reader.hidden=false
+  document.body.classList.add('reading')
+  reader.innerHTML=`<div class="row top">${btn('leave','back','返回')}
+    <span class="name">${esc(b.title)}</span>
+    <button data-act="settings" class="icon font">Aa</button>
+    ${btn('bookmark','mark','添加书签')}</div>
+    <div id="viewport"><div id="flow"></div></div>
+    <div class="row controls">${btn('toc','list','目录和进度')}
+    ${btn('prev','back','上一页')}<button id="stats" data-act="toc"></button>${btn('next','next','下一页')}
+    ${btn('marks','book','本书书签')}</div>`
+  let touch
+  const pane=$('#viewport')
+  pane.ontouchstart=e=>{touch=e.touches.length===1?e.touches[0]:null}
+  pane.ontouchend=e=>{
+    if(!touch||visualViewport.scale>1.05)return
+    const end=e.changedTouches[0],x=end.clientX-touch.clientX,y=end.clientY-touch.clientY
+    if(Math.abs(x)>45&&Math.abs(x)>Math.abs(y)){e.preventDefault();turn(x<0?1:-1)}
+  }
+  pane.onclick=e=>{
+    if(!getSelection().isCollapsed||visualViewport.scale>1.05)return
+    const x=e.clientX/innerWidth
+    if(x<.33||x>.67)turn(x<.33?-1:1)
+    else reader.classList.toggle('quiet')
+  }
+  load(position)
+}
+function size(){
+  const w=innerWidth,h=innerHeight
+  const vertical=hinge&&hinge[3]-hinge[1]>h*.55
+  const horizontal=hinge&&hinge[2]-hinge[0]>w*.55
+  const gap=vertical?Math.max(46,hinge[2]-hinge[0]+44):48
+  spread=(vertical||w>=620)&&!horizontal&&w>=480?2:1
+  let left=0,right=0
+  if(vertical&&spread===2){
+    const offset=Math.round(hinge[0]+hinge[2]-w)
+    left=Math.max(offset,0);right=Math.max(-offset,0)
+  }
+  reader.style.left=left+'px';reader.style.right=right+'px'
+  reader.style.bottom=horizontal?Math.max(0,h-hinge[1])+'px':'0'
+  reader.style.setProperty('--gap',gap+'px')
+  reader.style.setProperty('--font',(state.font||19)+'px')
+  reader.dataset.theme=state.theme||'paper'
+  reader.classList.toggle('spread',spread===2)
+}
+function chapterIndex(offset){
+  return current.chapters.findLastIndex ? current.chapters.findLastIndex(c=>c.start<=offset)
+    : Math.max(0,current.chapters.filter(c=>c.start<=offset).length-1)
+}
+function groups(chapters){
+  const result=[]
+  for(const c of chapters){
+    let g=result[result.length-1]
+    if(!g||g.size+c.size>24000){
+      g={start:c.start,size:0,parts:[]}
+      result.push(g)
+    }
+    g.parts.push(c);g.size+=c.size
+  }
+  return result
+}
+async function load(pos,fromEnd=false){
+  const version=++request
+  loaded=false;size()
+  const flow=$('#flow'),b=current
+  flow.innerHTML='';flow.style.transform=''
+  flow.className=isPdf()?'pdf':''
+  if(isPdf()){loaded=true;return display(pos)}
+  const list=groups(b.chapters)
+  group=list.find(g=>pos>=g.start&&pos<g.start+g.size)||list[0]
+  try{
+    for(const part of group.parts){
+      const i=b.chapters.indexOf(part)
+      let text=part.text
+      if(text===undefined){
+        const r=await fetch(`/${b.id}/part${i}`)
+        if(!r.ok)throw Error()
+        text=await r.text()
+      }
+      if(request!==version)return
+      const section=document.createElement('section')
+      if(part.name!==b.chapters[i-1]?.name&&part.name!==b.title&&!text.startsWith(part.name)){
+        const title=document.createElement('h2')
+        title.textContent=part.name
+        section.append(title)
+      }
+      let offset=part.start
+      for(const line of text.split('\n')){
+        const p=document.createElement('p')
+        if(/^\[\[image\d+\]\]$/.test(line)){
+          const img=document.createElement('img')
+          img.src=`/${b.id}/${line.slice(2,-2)}`
+          p.append(img)
+        } else p.textContent=line.trim()
+        if(p.textContent||p.firstChild){
+          p.dataset.offset=offset
+          section.append(p)
+        }
+        offset+=line.length+1
+      }
+      flow.append(section)
+    }
+    loaded=true
+    paginate(fromEnd?group.start+group.size-1:pos)
+  }catch(e){
+    if(request===version){closeBook();notify('无法读取本地文件，请重新导入')}
+  }
+}
+// Index actual line breaks after layout. Bookmarks store text offsets, never viewport page numbers.
+function paginate(pos){
+  const flow=$('#flow')
+  flow.style.transform=''
+  const stride=(flow.clientWidth+parseFloat(reader.style.getPropertyValue('--gap')))/spread
+  const left=flow.getBoundingClientRect().left
+  const range=document.createRange()
+  const column=rect=>Math.max(0,Math.floor((rect.left-left+1)/stride))
+  turns=[group.start]
+  for(const p of flow.querySelectorAll('p')){
+    const start=+p.dataset.offset
+    const rects=p.getClientRects()
+    if(!rects.length)continue
+    const first=column(rects[0]),last=column(rects[rects.length-1])
+    if(first>=turns.length)turns[first]=start
+    if(last<=first||!p.textContent)continue
+    const node=p.firstChild
+    for(let col=first+1;col<=last;col++){
+      let lo=0,hi=node.length
+      while(lo<hi){
+        const mid=(lo+hi)>>1
+        range.setStart(node,mid);range.setEnd(node,mid+1)
+        if(column(range.getBoundingClientRect())<col)lo=mid+1
+        else hi=mid
+      }
+      turns[col]=start+lo
+    }
+  }
+  page=Math.max(0,turns.filter(x=>x<=pos).length-1)
+  if(spread===2&&page===turns.length-1&&page>0&&page%2)page--
+  display(pos)
+}
+function display(pos){
+  position=pos
+  const flow=$('#flow'),data=info(current)
+  let end,percentRead
+  if(isPdf()){
+    page=pos;end=Math.min(page+spread,current.pages)
+    flow.innerHTML=''
+    for(let i=page;i<end;i++){
+      const image=document.createElement('img')
+      image.src=`/${current.id}/page${i}`
+      image.alt=`第 ${i+1} 页`
+      image.onerror=()=>notify('无法渲染此页')
+      flow.append(image)
+    }
+    percentRead=Math.floor(end/current.pages*100)
+  }else{
+    const stride=(flow.clientWidth+parseFloat(reader.style.getPropertyValue('--gap')))/spread
+    flow.style.transform=`translateX(${-page*stride}px)`
+    end=turns[page+spread]??(group.start+group.size)
+    percentRead=Math.floor(end/current.length*100)
+  }
+  Object.assign(data,{position,percent:percentRead,read:Date.now()})
+  save()
+  const mark=reader.querySelector('.mark')
+  mark.classList.toggle('on',data.marks.some(m=>m.pos===pos))
+  mark.parentElement.setAttribute('aria-label',mark.classList.contains('on')?'取消书签':'添加书签')
+  $('#stats').textContent=(isPdf()?`${page+1} / ${current.pages} · `:'')+percentRead+'%'
+  reader.querySelector('[data-act=prev]').disabled=page===0&&(isPdf()||group.start===0)
+  reader.querySelector('[data-act=next]').disabled=end===(isPdf()?current.pages:current.length)
+}
+function turn(direction){
+  if(!loaded)return
+  const target=page+direction*spread
+  if(isPdf()){
+    if(target<current.pages)display(Math.max(0,target))
+  }else if(target<0){
+    if(page>0) {page=0;display(turns[0])}
+    else if(group.start>0)load(group.start-1,true)
+  }else if(target>=turns.length){
+    const end=group.start+group.size
+    if(end<current.length)load(end)
+  }else{page=target;display(turns[page])}
+}
+function resizeReader(){
+  if(!current)return
+  size()
+  if(!loaded)return
+  if(isPdf())display(position)
+  else paginate(position)
+}
+window.addEventListener('resize',resizeReader)
+function bookmark(){
+  if(!loaded)return
+  const entries=info(current).marks
+  const i=entries.findIndex(x=>x.pos===position)
+  if(i!==-1){entries.splice(i,1);notify('已移除书签')}
+  else{
+    let label=isPdf()?`第 ${position+1} 页`:current.chapters[chapterIndex(position)].name
+    entries.unshift({pos:position,label,percent:percent(current),time:Date.now()})
+    notify('已添加书签')
+  }
+  display(position)
+}
+function marks(local){
+  const all=(local?[current]:books).flatMap(b=>info(b).marks.map(m=>({m,b}))).sort((a,b)=>b.m.time-a.m.time)
+  const html=all.map(({m,b})=>`<div class="row entry" data-id="${b.id}" data-pos="${m.pos}">
+    <button data-act="jump"><h3>${esc(b.title)}</h3><small>${esc(m.label)} · ${m.percent}%</small></button>
+    ${btn('unmark','close','移除书签')}</div>`).join('')||
+    `<div class="empty">${icon('mark')}<p>还没有书签</p><small>阅读时轻点右上角的书签图标</small></div>`
+  if(local)modal('本书书签',html)
+  else $('#view').innerHTML=html
+}
+function readerEvent(act,el,b){
+  switch(act){
+    case 'leave':return closeBook()
+    case 'prev':return turn(-1)
+    case 'next':return turn(1)
+    case 'bookmark':return bookmark()
+    case 'marks':return marks(true)
+    case 'jump':return openBook(b||current,+el.closest('[data-pos]').dataset.pos)
+    case 'unmark':
+      info(b).marks=info(b).marks.filter(m=>m.pos!==+el.closest('[data-pos]').dataset.pos)
+      save();if(current)display(position)
+      return marks(!!current)
+    case 'toc':{
+      const max=(isPdf()?current.pages:current.length)-1
+      modal('阅读进度',`<input type="range" min="0" max="${max}" value="${position}" aria-label="阅读进度" id="seek">
+        <p class="hint">${isPdf()?'第 '+(position+1)+' 页，共 '+current.pages+' 页':'拖动滑块跳转，或选择章节'}</p>`+
+        (isPdf()?'':current.chapters.map((c,i)=>current.chapters[i-1]?.name===c.name?'':`<button data-act="jump" data-pos="${c.start}" class="choice">${esc(c.name)}</button>`).join('')))
+      $('#seek').onchange=e=>{dismiss();load(+e.target.value)}
+      return
+    }
+    case 'settings':
+      modal('阅读设置',`${isPdf()?'<p>双指缩放 PDF 页面</p>':`<div class="row"><span>字号</span><button class="icon" data-act="smaller">A−</button><span id="pt">${state.font||19}</span><button class="icon" data-act="larger">A+</button></div>`}
+        <div class="themes">${['原纸','暖黄','夜间'].map((t,i)=>`<button data-act="theme" data-theme="${['paper','warm','night'][i]}">${t}</button>`).join('')}</div>
+        <p class="hint">左右滑动或点按两侧翻页，点按中间隐藏工具栏。展开宽屏后自动显示双页。</p>`)
+      return
+    case 'smaller':case 'larger':
+      state.font=Math.max(14,Math.min(32,(state.font||19)+(act==='larger'?1:-1)))
+      $('#pt').textContent=state.font;save();return resizeReader()
+    case 'theme':state.theme=el.dataset.theme;save();dismiss();return resizeReader()
+  }
+}

@@ -1,0 +1,43 @@
+# 折页 · FoldReader
+
+面向 Android 手机和折叠屏的本地阅读器。使用 Java、Jetpack WindowManager 和 Android System WebView。支持 Android 8.0 及以上，建议更新系统 WebView 后使用。
+
+<img src="docs/shelf.png" width="30%" alt="手机书架"> <img src="docs/fold.png" width="64%" alt="展开双页阅读">
+
+上图为 Chromium 模拟窗口截图。真实设备的字体、系统边距与折痕位置会有差异。
+
+## 使用
+
+1. 首次打开可直接阅读三本内置古文、诗歌选集。点书架右上角的加号，从系统文件选择器导入 EPUB、TXT 或 PDF。
+2. 在「书源」输入自己确认过的 Z-Library HTTPS 域名。点「登录 / 打开 Z-Library」，在站点页面登录。留意顶部显示的实际域名，遇到可疑跳转请关闭。不要把密码、Cookie、个人链接放进代码或问题报告。
+3. 从站点首页查找书籍，或使用「站内搜索」。快捷搜索使用站点常见的 `/s/关键词` 路径。站点规则可能更改，遇到错误请从首页搜索。
+4. 在站点选择有权下载的 EPUB、PDF 或 TXT。收到 HTTPS 文件下载请求后，应用会显示来源与文件名。确认后保留下载页面，等待书籍加入本地书架。站点登录限制和下载额度仍然适用。若站点使用 Blob、一次性链接或限制内嵌浏览器，可将已有文件从系统文件选择器导入。
+5. 点书籍旁的「…」编辑标签。搜索框可检索书名、作者、标签，输入 `#旅行` 只搜标签。书签页汇总全书架的书签。
+6. 点按两侧或滑动翻页，点中间隐藏工具栏。点左下角跳转章节或拖动进度，右上角保存书签，Aa 调整字号和主题。双指缩放 PDF。宽度达到 620 CSS 像素时自动双页。系统报告竖向折痕且可用宽度足够时避开铰链，横向半折时使用上半屏。
+
+## 本地数据
+
+- 应用仅申请网络权限。书源与阅读器使用不同 WebView。远程页面没有原生 JavaScript 接口。密码直接输入站点，下载通过系统 CookieManager 按请求地址获取会话。书源页面可以清除 Cookie，建议同时使用站点的退出功能。
+- 原件、提取内容、书签、进度和标签保存在应用私有空间。没有云端同步。移除书籍或卸载应用会清除对应数据。卸载前请自行保留原始文件。
+- EPUB 按书脊顺序提取正文和常见位图，重排后显示，不执行书中脚本。复杂排版、受保护的 EPUB、加密 PDF 和 MOBI 暂不支持。单文件最大 150 MB，TXT 上限 16 MB，EPUB 解压读取上限 96 MB。
+- 应用与 Z-Library 没有关联。联网可用性取决于站点、所在网络和系统 WebView。本项目没有内置账号。
+
+## 构建和测试
+
+使用 JDK 17 或 21、Android SDK 35 和 Build Tools 35.0.0。在项目根目录运行以下命令。
+
+```sh
+./gradlew testDebugUnitTest lintDebug assembleDebug
+./gradlew assembleRelease
+```
+
+调试包在 `app/build/outputs/apk/debug/app-debug.apk`。发布构建生成未签名 APK，可用 Android Studio 的 Generate Signed App Bundle or APK 或 SDK 的 apksigner 签名。更新安装需要与原安装包相同的签名密钥。密钥保存在仓库外。
+
+界面测试使用本机 Chromium 及 Playwright，模拟 Android 接口，不访问书源。
+
+```sh
+npm install --no-save --package-lock=false playwright
+CHROME=/usr/bin/chromium node tests/ui.cjs
+```
+
+真机验收建议覆盖登录后重启、一次授权下载、断网重开、折叠再展开、点书签恢复，以及清除登录后重新访问站点。单元测试对 PDF 使用页数替身，真机仍需检查系统 PdfRenderer 的表现。
