@@ -12,6 +12,10 @@ const assets=__dirname+'/../app/src/main/assets/'
  await page.route('https://reader.invalid/**',r=>{
   const path=new URL(r.request().url()).pathname
   if(path.startsWith('/book/')||path==='/search')return r.fulfill({contentType:'text/html',body:'<html lang="zh"><body></body></html>'})
+  if(path.endsWith('/cover')){
+   if(path.startsWith('/c'))return r.fulfill({contentType:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="#184944"/><circle cx="150" cy="230" r="92" fill="#edd49d"/><path d="M0 310L100 202L190 295L246 253L300 315V450H0Z" fill="#8bb6ae"/><text x="22" y="72" font-size="42" fill="white">封面示例</text></svg>`})
+   return r.fulfill({status:404,body:''})
+  }
   if(path.includes('/page'))return r.fulfill({path:assets+'hills.svg'})
   if(path.includes('part0'))return r.fulfill({body:'一二三四五六七八九十'.repeat(1450)})
   return r.fulfill({path:assets+path.slice(1)})
@@ -182,15 +186,48 @@ const assets=__dirname+'/../app/src/main/assets/'
  assert.deepEqual(await pdfSides(),[['第 5 页',false]])
  await click('prev')
  assert.deepEqual(await pdfSides(),[['第 3 页',false],['第 4 页',true]])
+ await click('leave')
+ await page.setViewportSize({width:390,height:810})
+ await evalPage(`localStorage.fixture=JSON.stringify(['c','d','e'].map((k,i)=>({id:k.repeat(64),
+    title:['封面示例','缺失图片','无封面书籍'][i],author:'模拟数据',format:'EPUB',
+    added:Date.now()+9000-i,cover:['z1','epub',''][i],length:2,chapters:[{name:'测试',start:0,size:2}]})));imported()`)
+ const art=page.locator('article').first().locator('img.original')
+ await art.evaluate(img=>img.decode())
+ await page.locator('.hero img.original').evaluate(img=>img.decode())
+ assert.equal(await art.evaluate(img=>getComputedStyle(img).objectFit),'contain')
+ assert.equal(await page.locator('article').first().locator('.cover strong').count(),0)
+ await page.locator('article').nth(1).locator('.cover strong').waitFor()
+ assert.equal(await page.locator('article').nth(2).locator('.cover strong').count(),1)
+ await page.locator('#toast').waitFor({state:'hidden'})
+ await snap('coverTest')
+ await click('view')
+ await art.evaluate(img=>img.decode())
+ await evalPage("info(books[0]).marks.push({label:'测试',percent:42,pos:0,time:1});save()")
+ await click('mark')
+ await page.locator('.entry img.original').evaluate(img=>img.decode())
  const script=fs.readFileSync(assets+'subjects.js','utf8')
+ const metadata=(id='')=>evalPage('('+script+')('+JSON.stringify(id)+')')
  await page.goto('https://reader.invalid/book/42')
  await page.setContent(`<div class="bookProperty property_categories"><div class="property_value"><a href="/category/123">Science Fiction</a></div></div><div class="book-tags"><a>#近未来</a><a>科幻</a></div><footer><a href="/tag/other">广告</a></footer>`)
- assert.deepEqual(await evalPage(script),['Science Fiction','近未来','科幻'])
- await page.setContent(`<script type="application/ld+json">{"@type":"Book","genre":"侦探小说","keywords":["推理","推理"]}</script>`)
- assert.deepEqual(await evalPage(script),['侦探小说','推理'])
+ assert.deepEqual((await metadata()).subjects,['Science Fiction','近未来','科幻'])
+ await page.setContent(`<z-cover data-src="https://cdn.example.org/covers/main.jpg"></z-cover>
+   <aside><z-cover data-src="https://cdn.example.org/covers/other.jpg"></z-cover></aside>
+   <meta property="og:image" content="https://cdn.example.org/covers/main.jpg">
+   <meta name="twitter:image" content="/fallback.png">
+   <z-cover data-src="/no-cover.png"></z-cover><z-cover src="http://example.org/plain.jpg"></z-cover>`)
+ assert.deepEqual((await metadata('42')).covers,['https://cdn.example.org/covers/main.jpg','https://reader.invalid/fallback.png'])
+ assert.deepEqual((await metadata('41')).covers,[])
+ await page.setContent('<z-cover src="/covers/no_image.png"></z-cover><meta property="og:image" content="/logo.png">')
+ assert.deepEqual((await metadata()).covers,[])
+ await page.setContent(`<script type="application/ld+json">{"@type":"Book","image":{"url":"https://cdn.example.org/book.png"},"genre":"侦探小说","keywords":["推理","推理"]}</script>`)
+ assert.deepEqual(await metadata(),{subjects:['侦探小说','推理'],covers:['https://cdn.example.org/book.png']})
  await page.goto('https://reader.invalid/search')
  await page.setContent('<a href="/category/1">无关分类</a>')
- assert.deepEqual(await evalPage(script),[])
+ assert.deepEqual(await metadata(),{subjects:[],covers:[]})
+ await page.setContent(`<z-bookcard href="/book/1/title"><z-cover data-src="/covers/wrong.jpg"></z-cover></z-bookcard>
+   <z-bookcard href="/book/2/title"><z-cover data-src="/covers/correct.jpg"></z-cover></z-bookcard>`)
+ assert.deepEqual((await metadata('2')).covers,['https://reader.invalid/covers/correct.jpg'])
+ assert.deepEqual((await metadata()).covers,[])
  assert.deepEqual(errors,[])
  console.log('UI tests passed')
  }finally{await browser.close()}

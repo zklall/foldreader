@@ -151,6 +151,51 @@ final class Books {
         return target.getPath().replaceFirst("^/", "");
     }
 
+    interface CoverSink { boolean save(byte[] bytes) throws IOException; }
+
+    // Only follow explicit cover references and cover file names, never arbitrary illustrations.
+    static boolean findCover(File dir, CoverSink sink) throws IOException {
+        Books book = new Books(dir);
+        try (ZipFile zip = new ZipFile(new File(dir,"source"))) {
+            String opf = book.xml(zip, "META-INF/container.xml").select("rootfile").attr("full-path");
+            Document pkg = book.xml(zip,opf);
+            Set<String> candidates = new LinkedHashSet<>();
+            String legacy = pkg.select("metadata meta[name=cover]").attr("content");
+            for (Element item : pkg.select("manifest item")) {
+                if (Arrays.asList(item.attr("properties").split("\\s+")).contains("cover-image")
+                        || (!legacy.isEmpty() && legacy.equals(item.id())))
+                    candidates.add(item.attr("href"));
+            }
+            for (Element link : pkg.select("guide reference[type=cover]"))
+                candidates.add(link.attr("href"));
+            for (Element item : pkg.select("manifest item")) {
+                String href = item.attr("href");
+                if (item.id().equalsIgnoreCase("cover") ||
+                        href.matches("(?i)(.*/)?(front[-_]?)?cover([-_]?(image|page))?\\.(jpe?g|webp|png|gif|x?html?|svg)"))
+                    candidates.add(href);
+            }
+            int attempts = 0;
+            for (String href : candidates) {
+                if (++attempts > 8) break;
+                byte[] image;
+                try {
+                    String entry = path(opf,href);
+                    if (entry.matches("(?i).*\\.(x?html?|svg)")) {
+                        Document page = book.xml(zip,entry);
+                        Element img = page.selectFirst("img[src],image");
+                        if (img == null) continue;
+                        String src = img.hasAttr("src") ? img.attr("src") :
+                                img.hasAttr("href") ? img.attr("href") : img.attr("xlink:href");
+                        entry = path(entry,src);
+                    }
+                    image = book.read(zip,entry,8*MB);
+                } catch (IllegalArgumentException | IOException ignored) { continue; }
+                if (sink.save(image)) return true;
+            }
+        }
+        return false;
+    }
+
     private void epub(File original, JSONObject meta) throws Exception {
         try (ZipFile zip = new ZipFile(original)) {
             String opf = xml(zip, "META-INF/container.xml").select("rootfile").attr("full-path");

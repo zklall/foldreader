@@ -62,18 +62,42 @@ function dismiss(){
   document.body.classList.remove('dialog')
   $('#sheet').replaceChildren()
 }
-function cover(b){
+function inkCover(b){
   const sample=samples.findIndex(x=>x.id===b.id)
   const index=sample<0?parseInt(b.id.slice(0,2),16)%3:sample
   const short=Array.from(b.title).slice(0,9).join('')
   return `<div class="cover c${index}" aria-hidden="true"><strong>${esc(short)}</strong></div>`
 }
+function coverPhoto(b){
+  if(!b.cover || !/^[a-f0-9]{64}$/.test(b.id))return ''
+  return `<img class="original" data-book="${b.id}" alt="" decoding="async" loading="lazy" src="/${b.id}/cover?v=${encodeURIComponent(b.cover)}">`
+}
+function cover(b){
+  const photo=coverPhoto(b)
+  return photo?`<div class="cover photo" aria-hidden="true">${photo}</div>`:inkCover(b)
+}
+// Only use the fallback after the local image fails. Never overlay text on original artwork.
+document.addEventListener('error',event=>{
+  const img=event.target
+  if(!img.matches?.('img.original'))return
+  const book=books.find(b=>b.id===img.dataset.book)
+  if(!book)return
+  book.cover=''
+  if(img.parentElement?.classList.contains('hero')){
+    img.parentElement.classList.remove('with-photo')
+    img.remove()
+  }else if(img.parentElement?.classList.contains('photo')){
+    img.parentElement.outerHTML=inkCover(book)
+  }
+},true)
 function bar(value){
   return `<span class="track" aria-hidden="true"><i style="width:${value}%"></i></span>`
 }
 function hero(b){
   const started=info(b).read
-  return `<button class="hero" data-act="open" data-id="${b.id}">
+  const photo=coverPhoto(b)
+  return `<button class="hero${photo?' with-photo':''}" data-act="open" data-id="${b.id}">
+    ${photo}
     <strong>${esc(b.title)}</strong>
     <span class="by">${esc(b.author||b.format)}</span>
     <span class="cta">${icon('book')}${started?'继续阅读':'开始阅读'}</span>

@@ -47,6 +47,52 @@ public class BooksTest {
         assertEquals("后记",new String(Files.readAllBytes(new File(dir,"part1").toPath()),UTF_8));
         assertTrue(new File(dir,"image0").isFile());
     }
+    private File coverFixture(String metadata, String item, String guide) throws Exception {
+        File dir = temp.newFolder();
+        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(new File(dir,"source")))) {
+            entry(zip,"META-INF/container.xml","<container><rootfile full-path='OPS/book.opf'/></container>");
+            entry(zip,"OPS/book.opf","<package><metadata>"+metadata+"</metadata><manifest>"+item+
+                    "<item id='plain' href='art/illustration.jpg'/></manifest><guide>"+guide+"</guide></package>");
+            entry(zip,"OPS/art/front art.png","intended cover");
+            entry(zip,"OPS/art/illustration.jpg","not a cover");
+            entry(zip,"OPS/text/start.xhtml","<html><body><svg><image xlink:href='../art/front%20art.png'/></svg></body></html>");
+        }
+        return dir;
+    }
+
+    @Test public void coverSourcesAndNoGuessing() throws Exception {
+        String item = "<item id='front' href='art/front%20art.png' ";
+        Books.CoverSink check = bytes -> {
+            assertEquals("intended cover",new String(bytes,UTF_8));
+            return true;
+        };
+        assertTrue(Books.findCover(coverFixture("",item+"properties='other cover-image'/>",""),check));
+        assertTrue(Books.findCover(coverFixture("<meta name='cover' content='front'/>",item+"/>",""),check));
+        assertTrue(Books.findCover(coverFixture("","","<reference type='cover' href='text/start.xhtml#cover'/>"),check));
+        assertFalse(Books.findCover(coverFixture("","",""),check));
+        assertFalse(Books.findCover(coverFixture("",item+"properties='cover-image'/>",""),bytes->false));
+    }
+
+    @Test public void cachedSourceWinsOverLocalCover() throws Exception {
+        File dir = temp.newFolder();
+        assertEquals("",Covers.version(dir,false));
+        assertEquals("epub",Covers.version(dir,true));
+        Files.write(new File(dir,"epub-cover.jpg").toPath(),new byte[]{1});
+        Files.write(new File(dir,"source-cover.jpg").toPath(),new byte[]{2});
+        assertTrue(Covers.version(dir,true).startsWith("z"));
+        try (InputStream artwork = Covers.open(dir)) { assertEquals(2,artwork.read()); }
+    }
+
+    @Test public void coverMetadataFiltersInvalidUrls() {
+        SourceActivity.Metadata metadata = SourceActivity.parseMetadata("""
+            {"subjects":["科幻"],"covers":["file:///a","http://example.org/a","https://example.org/b",
+             "https://user@example.org/a","https://example.org/b"]}
+            """);
+        assertEquals("科幻",metadata.subjects.get(0));
+        assertEquals(java.util.Collections.singletonList("https://example.org/b"),metadata.covers);
+        assertTrue(SourceActivity.parseMetadata(null).covers.isEmpty());
+    }
+
     @Test public void dedupAndChineseText() throws Exception {
         byte[] bytes="离线阅读测试".getBytes(Charset.forName("GB18030"));
         File a=ingest(bytes,"demo.txt");

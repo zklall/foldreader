@@ -83,6 +83,10 @@ public final class MainActivity extends BaseActivity {
             return new WebResourceResponse(key.startsWith("part") ? "text/plain" : "image/jpeg",
                     null, new FileInputStream(new File(dir,key)));
         }
+        if (path.matches("/[a-f0-9]{64}/cover")) {
+            File dir = new File(getFilesDir(), path.substring(1,65));
+            return new WebResourceResponse("image/jpeg", null, Covers.open(dir));
+        }
         throw new FileNotFoundException();
     }
 
@@ -111,8 +115,12 @@ public final class MainActivity extends BaseActivity {
             File[] files = getFilesDir().listFiles();
             if (files != null) for (File file : files) {
                 if (!file.getName().matches("[a-f0-9]{64}")) continue;
-                try { items.put(new JSONObject(new String(Files.readAllBytes(
-                        new File(file, "info").toPath()), UTF_8))); }
+                try {
+                    JSONObject book = new JSONObject(new String(Files.readAllBytes(
+                            new File(file, "info").toPath()), UTF_8));
+                    book.put("cover",Covers.version(file, "EPUB".equals(book.optString("format"))));
+                    items.put(book);
+                }
                 catch (Exception ignored) {}
             }
             return items.toString();

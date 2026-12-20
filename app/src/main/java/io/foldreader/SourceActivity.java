@@ -16,6 +16,9 @@ import java.util.Locale;
 import java.util.ArrayList;
 import java.util.List;
 import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 // The remote browser has no JavaScript bridge and cannot access the reader's local files.
 public final class SourceActivity extends BaseActivity {
@@ -105,12 +108,14 @@ public final class SourceActivity extends BaseActivity {
                  BufferedReader r = new BufferedReader(new InputStreamReader(input, "UTF-8"))) {
                 StringBuilder script = new StringBuilder();
                 for (String line; (line = r.readLine()) != null;) script.append(line).append('\n');
-                web.evaluateJavascript(script.toString(), result -> {
+                Matcher match = Pattern.compile("/(?:dl|download)/(\\d{1,20})(?:/|$)").matcher(Uri.parse(url).getPath());
+                String id = match.find() ? match.group(1) : "";
+                web.evaluateJavascript("(" + script + ")(" + JSONObject.quote(id) + ")", result -> {
                     if (!isFinishing() && !isDestroyed())
-                        confirmDownload(url,ua,name,ref,parseSubjects(result));
+                        confirmDownload(url,ua,name,ref,parseMetadata(result));
                 });
             } catch (IOException e) {
-                confirmDownload(url,ua,name,ref,new ArrayList<>());
+                confirmDownload(url,ua,name,ref,new Metadata());
             }
         });
         web.loadUrl(query.isEmpty() ? home : home + "/s/" + Uri.encode(query));
@@ -131,7 +136,29 @@ public final class SourceActivity extends BaseActivity {
         return subjects;
     }
 
-    private void confirmDownload(String url, String ua, String name, String ref, List<String> subjects) {
+    static final class Metadata {
+        List<String> subjects = new ArrayList<>();
+        final List<String> covers = new ArrayList<>();
+    }
+
+    static Metadata parseMetadata(String json) {
+        Metadata data = new Metadata();
+        if (json == null || json.length() > 42000) return data;
+        try {
+            JSONObject obj = new JSONObject(json);
+            JSONArray tags = obj.optJSONArray("subjects");
+            if (tags != null) data.subjects = parseSubjects(tags.toString());
+            JSONArray images = obj.optJSONArray("covers");
+            if (images != null) for (int i=0; i<images.length() && data.covers.size()<4; i++) {
+                String url = images.optString(i, "");
+                if (url.length() <= 2048 && secure(url) && !data.covers.contains(url)) data.covers.add(url);
+            }
+        } catch (org.json.JSONException ignored) {}
+        return data;
+    }
+
+    private void confirmDownload(String url, String ua, String name, String ref, Metadata data) {
+        List<String> subjects = data.subjects;
         String labels = subjects.isEmpty() ? "" : "\n\n书源标签 · " +
                 String.join("、", subjects.subList(0,Math.min(4,subjects.size()))) +
                 (subjects.size() > 4 ? "…" : "");
@@ -142,11 +169,11 @@ public final class SourceActivity extends BaseActivity {
                 loadingBook = true;
                 progress.setIndeterminate(true);
                 domain.setText("下载中…");
-                IO.execute(() -> download(url,ua,name,ref,subjects));
+                IO.execute(() -> download(url,ua,name,ref,data));
             }).show();
     }
 
-    private void download(String url, String agent, String name, String ref, List<String> subjects) {
+    private void download(String url, String agent, String name, String ref, Metadata data) {
         try {
             for (int hops = 0; hops <= 6 && secure(url); hops++) {
                 HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
@@ -169,7 +196,8 @@ public final class SourceActivity extends BaseActivity {
                     String type = conn.getContentType();
                     String mime = type == null ? "" : type.split(";")[0].toLowerCase(Locale.ROOT);
                     if (mime.contains("html")) throw new IOException("书源返回了网页，请重新登录或检查下载额度");
-                    save(conn.getInputStream(),name,mime,subjects);
+                    String id = save(conn.getInputStream(),name,mime,data.subjects);
+                    Covers.download(new File(getFilesDir(),id),data.covers,agent);
                     runOnUiThread(() -> { setResult(RESULT_OK,new Intent()); finish(); });
                     return;
                 } finally { conn.disconnect(); }
