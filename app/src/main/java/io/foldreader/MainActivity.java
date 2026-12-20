@@ -132,9 +132,9 @@ public final class MainActivity extends BaseActivity {
             runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
         }
-        @JavascriptInterface public void source(String host, String query) {
+        @JavascriptInterface public void source(String query, boolean login) {
             runOnUiThread(() -> startActivityForResult(new Intent(MainActivity.this, SourceActivity.class)
-                    .putExtra("host",host).putExtra("query",query), 2));
+                    .putExtra("query",query).putExtra("login",login), 2));
         }
         @JavascriptInterface public void clearSession() {
             runOnUiThread(() -> {
@@ -146,7 +146,7 @@ public final class MainActivity extends BaseActivity {
                 CookieManager.getInstance().removeAllCookies(done -> {
                     CookieManager.getInstance().flush();
                     library.clearCache(true);
-                    toast("书源 Cookie 已清除");
+                    toast("书源登录已清除");
                 });
             });
         }

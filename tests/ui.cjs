@@ -47,8 +47,8 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
   install:()=>window.installed=true
  }
  window.Device={
-  books:()=>localStorage.fixture||'[]',source:(host,query)=>window.last=[host,query],
-  pick(){window.picked=true},clearSession(){},exit(){},
+  books:()=>localStorage.fixture||'[]',source:(query,login)=>window.last=[query,login],
+  pick(){window.picked=true},clearSession(){window.cleared=true},exit(){},
   remove(id){localStorage.fixture=JSON.stringify(JSON.parse(localStorage.fixture).filter(b=>b.id!==id))}
  }})
  const width=async()=>page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)
@@ -68,7 +68,15 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
  await click('pick')
  assert(await evalPage('picked'))
  await click('source')
- await page.waitForSelector('#host')
+ await page.waitForSelector('#query')
+ assert.equal(await page.locator('#host,input[type=url]').count(),0)
+ await click('login')
+ assert.deepEqual(await evalPage('last'),['',true])
+ await click('sourceHome')
+ assert.deepEqual(await evalPage('last'),['',false])
+ await click('logout');await click('clear')
+ assert.equal(await evalPage('cleared'),true)
+ assert.equal(await page.locator('[data-act=logout]').count(),0)
  await click('shelf')
  await click('mark')
  assert.equal(await page.locator('.entry').count(),0)
@@ -114,11 +122,13 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
  const kept={marks:[{label:'我的书签',pos:21,percent:7,time:1}],position:21,tags:['保留'],percent:7}
  await page.evaluate(({files,kept})=>{
   localStorage.fixture=JSON.stringify(files.slice(0,1))
+  state.host='https://example.org'
   state.books={hills:{marks:[{pos:1}]},moon:{hidden:true},poems:{marks:[]},[files[0].id]:kept}
   save()
  },{files,kept})
  await page.reload()
  assert.deepEqual(await evalPage('JSON.parse(localStorage.library).books'),{[files[0].id]:kept})
+ assert.equal(await evalPage("'host' in JSON.parse(localStorage.library)"),false)
  assert.equal(await page.locator('article').count(),1)
  await click('mark')
  assert.equal(await page.locator('.entry').count(),1)
@@ -140,9 +150,9 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
  await click('view')
  await click('source')
  await snap('phoneSource')
- await page.fill('#host','example.org')
+ assert.equal(await page.locator('input[type=url]').count(),0)
  await page.click('[data-act=findGenre][data-category=科幻]')
- assert.deepEqual(await evalPage('last'),['https://example.org','科幻'])
+ assert.deepEqual(await evalPage('last'),['科幻',false])
  await click('logout')
  await click('dismiss')
  await click('shelf')
@@ -234,10 +244,12 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
  await click('source')
  assert.equal(await page.locator('#view p').count(),0)
  await snap('source')
- await page.fill('#host','http://example.org');await click('login');assert.equal(await evalPage('window.last'),undefined)
- await page.fill('#host','example.org');await page.fill('#query','苏轼')
+ assert.equal(await page.locator('#host,input[type=url]').count(),0)
+ await click('login')
+ assert.deepEqual(await evalPage('last'),['',true])
+ await page.fill('#query',' 苏轼 ')
  await page.click('form button')
- assert.deepEqual(await evalPage('last'),['https://example.org','苏轼'])
+ assert.deepEqual(await evalPage('last'),['苏轼',false])
  await evalPage(`localStorage.fixture=JSON.stringify([{title:"<script>evil</script>",id:'a'.repeat(64),added:Date.now()+5000,format:'TXT',sourceTags:['Science fiction','近未来'],tags:['侦探小说'],length:14500,chapters:[{name:'长段落',start:0,size:14500}]}]);imported()`)
  await click('edit')
  await page.click('.source-tags summary')

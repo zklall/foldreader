@@ -7,7 +7,8 @@ let tab='shelf',books=[],category='',keyword='',searching=false,editing,toastTim
 const save=()=>localStorage.setItem('library', JSON.stringify(state))
 // The old bundled books used short IDs. Imported files always use a SHA-256 ID.
 const legacyIds=['hills','moon','poems']
-if(legacyIds.some(id=>id in state.books)){
+if('host' in state || legacyIds.some(id=>id in state.books)){
+  delete state.host
   for(const id of legacyIds)delete state.books[id]
   save()
 }
@@ -151,7 +152,10 @@ function render(){
       if(!searching)actions+=btn('search','search','搜索')
       actions+=btn('add','add','添加书籍','round')
     }
-  }else if(tab==='source'&&state.host)actions=btn('logout','logout','清除登录')
+  }else if(tab==='source'){
+    actions=btn('sourceHome','web','Z-Library 首页')
+    if(state.sourceOpened)actions+=btn('logout','logout','清除登录')
+  }
   $('#app').innerHTML=`<header class="row"><h1>${onShelf?'<i class="logo" aria-hidden="true"></i>':''}${title}</h1>
     ${actions}</header><div id="view"></div>`
   if(tab==='mark') return marks(false)
@@ -225,8 +229,7 @@ function source(){
   $('#view').innerHTML=`<div class="sources">
     <section class="connect">
       <div class="source-title"><h2>Z-Library</h2>
-      <button data-act="login" class="primary">${icon('user')}${state.host?'打开':'登录'}</button></div>
-      <div class="input">${icon('web')}<input id="host" type="url" aria-label="书源地址" placeholder="HTTPS 域名" value="${esc(state.host)}" autocapitalize="none" spellcheck="false"></div>
+      <button data-act="login" class="primary">${icon('user')}登录</button></div>
     </section>
     <section class="find">
       <form id="remote" class="input">${icon('search')}<input id="query" type="search" aria-label="搜索书源" placeholder="搜书名或作者" value="${esc(keyword)}">
@@ -236,19 +239,15 @@ function source(){
       <div class="tiles">${targets}</div>
     </section></div>`
   $('#remote').onsubmit=e=>{e.preventDefault();connect($('#query').value)}
-  $('#host').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();connect('')}}
 }
-function connect(q){
-  const field=$('#host')
-  let url=field.value.trim()
-  if(!url){field.focus();return notify('请填写书源地址')}
-  try{
-    const u=new URL(url.includes('://')?url:'https://'+url)
-    if(u.protocol!=='https:'||u.username||u.password||u.hostname==='reader.invalid'||!u.hostname.includes('.')) throw Error()
-    state.host=u.origin;keyword=q;save()
+function connect(q,login=false){
+  keyword=q.trim()
+  if(!state.sourceOpened){
+    state.sourceOpened=true
+    save()
     render()
-    Device.source(u.origin,q)
-  } catch{notify('请输入有效的 HTTPS 域名')}
+  }
+  Device.source(keyword,login)
 }
 function genrePicker(){
   return ['自动分类',...genreNames()].map(name=>genreButton(name,'genre',name==='自动分类'?!chosen:chosen?.includes(name))).join('')
@@ -315,9 +314,10 @@ document.addEventListener('click',e=>{
       dismiss();$('#query').value=el.dataset.category
       return connect(el.dataset.category)
     case 'online':keyword=keyword.trim().replace(/^#/,'')||category;tab='source';return render()
-    case 'login':return connect('')
+    case 'login':return connect('',true)
+    case 'sourceHome':return connect('')
     case 'logout':return modal('清除登录？',`<button class="primary full" data-act="clear">${icon('logout')}确认清除</button>`)
-    case 'clear':dismiss();Device.clearSession();return
+    case 'clear':dismiss();Device.clearSession();delete state.sourceOpened;save();return render()
     case 'add':return modal('添加书籍',`<div class="duo"><button data-act="pick">${icon('file')}本地导入</button>
       <button data-act="source">${icon('download')}书源下载</button></div>`)
     case 'edit':return edit(b)

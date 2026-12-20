@@ -99,11 +99,11 @@ nav button[aria-current]:before{content:'';position:absolute;top:-1px;background
 .input input::placeholder{color:var(--muted);font-weight:400;font-size:14px}
 #toast{position:fixed;bottom:15%;left:50%;transform:translateX(-50%);z-index:9;background:#21322efa;color:#fafaf8;padding:11px 18px;border-radius:22px;width:max-content;max-width:92%;pointer-events:none}
 .connect{background:var(--paper)}
-.connect:before{inset:0 0 55px;mask-image:linear-gradient(90deg,transparent 10%,black 75%);-webkit-mask-image:linear-gradient(90deg,transparent 10%,black 75%)}
-.connect:after{bottom:55px;right:0}
+.connect:before{inset:0;mask-image:linear-gradient(90deg,transparent 10%,black 75%);-webkit-mask-image:linear-gradient(90deg,transparent 10%,black 75%)}
+.connect:after{inset:0}
 .source-title{width:100%;min-height:124px;justify-content:space-between;padding:0 8px 0 4px}
 .source-title h2{font-size:27px}
-.source-title .primary{min-height:40px;padding-inline:16px}
+.source-title .primary{min-height:44px;padding-inline:16px}
 .find{margin:16px 0}
 .find .heading{margin:26px 0 10px}
 .find .heading h2{font-size:19px}

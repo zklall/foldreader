@@ -25,7 +25,6 @@ public final class SourceActivity extends BaseActivity {
     private WebView web;
     private TextView domain;
     private ProgressBar progress;
-    private String home;
     private boolean loadingBook;
 
     private ImageButton action(int drawable, String label, View.OnClickListener listener) {
@@ -50,9 +49,8 @@ public final class SourceActivity extends BaseActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        home = getIntent().getStringExtra("host");
-        if (!secure(home)) { finish(); return; }
-        String query = getIntent().getStringExtra("query").trim();
+        String entry = SourceLinks.start(getIntent().getStringExtra("query"),
+                getIntent().getBooleanExtra("login", false));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         LinearLayout bar = new LinearLayout(this);
@@ -66,7 +64,7 @@ public final class SourceActivity extends BaseActivity {
         domain.setMaxLines(2);
         bar.addView(domain,new LinearLayout.LayoutParams(0,-1,1));
         bar.addView(action(R.drawable.refresh, "刷新", v -> web.reload()), dp(48),-1);
-        bar.addView(action(R.drawable.home, "首页", v -> web.loadUrl(home)), dp(48),-1);
+        bar.addView(action(R.drawable.home, "首页", v -> web.loadUrl(SourceLinks.HOME)), dp(48),-1);
         root.addView(bar,-1,dp(54));
         progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         root.addView(progress,-1,dp(3));
@@ -91,8 +89,18 @@ public final class SourceActivity extends BaseActivity {
                 CookieManager.getInstance().flush();
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                if (r.isForMainFrame()) toast("无法打开，请检查网络或更换已确认的书源域名");
+                if (r.isForMainFrame()) toast("无法连接书源，请稍后重试");
             }
+            @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse response) {
+                if (!r.isForMainFrame()) return;
+                int code = response.getStatusCode();
+                if ((code == 404 || code == 410) && !SourceLinks.HOME.equals(entry)
+                        && entry.equals(r.getUrl().toString()) && !usedFallback) {
+                    usedFallback = true;
+                    v.loadUrl(SourceLinks.HOME);
+                }
+            }
+            private boolean usedFallback;
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public void onProgressChanged(WebView v, int value) {
@@ -118,7 +126,7 @@ public final class SourceActivity extends BaseActivity {
                 confirmDownload(url,ua,name,ref,new Metadata());
             }
         });
-        web.loadUrl(query.isEmpty() ? home : home + "/s/" + Uri.encode(query));
+        web.loadUrl(entry);
     }
 
     static List<String> parseSubjects(String result) {
