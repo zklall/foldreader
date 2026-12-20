@@ -22,23 +22,7 @@ final class SourceAccount {
         data = context.getSharedPreferences(ALIAS, Context.MODE_PRIVATE);
     }
 
-    boolean saved() { return data.contains("sealed"); }
-
-    boolean approved(String host) {
-        long now = System.currentTimeMillis();
-        long granted = data.getLong("allow:" + host, 0);
-        return authorized(host, data.getStringSet("sites", java.util.Collections.emptySet()), granted, now);
-    }
-
-    static boolean authorized(String host, java.util.Set<String> consent, long granted, long now) {
-        if (host.isEmpty()) return false;
-        return (SourceLinks.BUILTIN.contains(host) && consent.contains(host))
-                || (granted > 0 && granted <= now && now - granted < 14L * 86400000);
-    }
-
-    void approve(String host) {
-        data.edit().putLong("allow:" + host, System.currentTimeMillis()).apply();
-    }
+    boolean saved() { return data.getBoolean("api", false) && data.contains("sealed"); }
 
     private static KeyStore store() throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
@@ -46,7 +30,7 @@ final class SourceAccount {
         return store;
     }
 
-    void save(String email, String password, String host) throws Exception {
+    void save(String email, String password, SourceApi.Session session) throws Exception {
         SecretKey key = (SecretKey) store().getKey(ALIAS, null);
         if (key == null) {
             KeyGenerator generator = KeyGenerator.getInstance("AES", "AndroidKeyStore");
@@ -58,16 +42,17 @@ final class SourceAccount {
         }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key);
-        byte[] encrypted = cipher.doFinal(new JSONArray().put(email).put(password).toString().getBytes(UTF_8));
+        byte[] encrypted = cipher.doFinal(new JSONArray().put(email).put(password)
+                .put(session.host).put(session.id).put(session.key).toString().getBytes(UTF_8));
         data.edit().clear()
-                .putStringSet("sites", new java.util.HashSet<>(SourceLinks.BUILTIN))
+                .putBoolean("api",true)
                 .putString("sealed", Base64.encodeToString(encrypted, Base64.NO_WRAP))
                 .putString("iv", Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP))
-                .putLong("allow:" + host, System.currentTimeMillis()).apply();
+                .apply();
     }
 
-    JSONArray read(String host) throws Exception {
-        if (!saved() || !approved(host)) throw new SecurityException();
+    JSONArray read() throws Exception {
+        if (!saved()) throw new SecurityException();
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, store().getKey(ALIAS, null),
                 new GCMParameterSpec(128, Base64.decode(data.getString("iv",""), Base64.NO_WRAP)));

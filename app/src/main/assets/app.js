@@ -229,7 +229,7 @@ function source(){
   $('#view').innerHTML=`<div class="sources">
     <section class="connect">
       <div class="source-title"><h2>Z-Library</h2>
-      <button data-act="login" class="primary">${icon('user')}登录</button></div>
+      <button data-act="login" class="primary">${icon('user')}${Device.signedIn?.()?'已登录':'登录'}</button></div>
     </section>
     <section class="find">
       <form id="remote" class="input">${icon('search')}<input id="query" type="search" aria-label="搜索书源" placeholder="搜书名或作者" value="${esc(keyword)}">

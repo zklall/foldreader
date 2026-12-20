@@ -1,0 +1,97 @@
+package io.foldreader;
+
+import java.io.*;
+import java.nio.file.Files;
+import java.util.*;
+import org.json.*;
+import org.junit.*;
+import org.junit.rules.TemporaryFolder;
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.Assert.*;
+
+public class SourceApiTest {
+    @Rule public TemporaryFolder tmp = new TemporaryFolder();
+    private static final String HOST = "z-library.gy";
+    private static final String LOGIN = "{\"success\":1,\"user\":{\"id\":42,\"remix_userkey\":\"example_key_9876\"}}";
+
+    @Test public void profileSearchAndFileAreBoundToOneSession() throws Exception {
+        List<String> calls = new ArrayList<>();
+        SourceApi api = new SourceApi((host,path,form,s) -> {
+            calls.add(path);
+            assertEquals(HOST,host);
+            if (path.equals("user/login")) {
+                assertNull(s);
+                assertEquals("reader@example.invalid",form.get("email"));
+                assertEquals("a & + b",form.get("password"));
+                return SourceApi.response(200,LOGIN,path);
+            }
+            assertEquals("remix_userid=42; remix_userkey=example_key_9876",s.cookies());
+            if (path.equals("user/profile")) return new JSONObject("{\"user\":{\"id\":\"42\"}}");
+            if (path.equals("book/search")) {
+                assertEquals("测试书",form.get("message"));
+                assertFalse(form.containsKey("password"));
+                return new JSONObject("""
+                    {"books":[{"title":"测试书","author":"例","extension":"TXT","id":5,"hash":"abc42","tags":["科幻"]},
+                              {"id":2,"hash":"../unsafe","extension":"epub","title":"bad"}]}
+                    """);
+            }
+            assertEquals("book/5/abc42/file",path);
+            return new JSONObject("{\"file\":{\"downloadLink\":\"https://files.example.invalid/book.txt\"}}");
+        });
+        SourceApi.Session session=api.login(HOST,"reader@example.invalid","a & + b");
+        List<SourceApi.Book> books=api.search(session,"测试书");
+        assertEquals(1,books.size());
+        SourceApi.Book book=books.get(0);
+        assertEquals("https://files.example.invalid/book.txt",api.file(session,book));
+        assertEquals(Arrays.asList("user/login","user/profile","book/search","book/5/abc42/file"),calls);
+        String body="测试书正文第一章。";
+        SourceApi.Importer importer=(in,name,mime,tags)->Books.add(tmp.getRoot(),in,name,mime,tags,file->0);
+        String id=SourceApi.importBody(new ByteArrayInputStream(body.getBytes(UTF_8)),"text/plain",book,importer);
+        File saved=new File(tmp.getRoot(),id);
+        assertEquals(body,Files.readString(new File(saved,"part0").toPath()));
+        assertEquals("科幻",new JSONObject(Files.readString(new File(saved,"info").toPath())).getJSONArray("sourceTags").getString(0));
+        for (String type : new String[]{"text/html","application/json"})
+            assertThrows(IOException.class,()->SourceApi.importBody(new ByteArrayInputStream(body.getBytes(UTF_8)),type,book,importer));
+    }
+
+    @Test public void noLoginToArbitraryHostOrSecondAttemptAfterRejection() throws Exception {
+        List<String> sent=new ArrayList<>();
+        SourceApi api=new SourceApi((host,path,form,session)->{
+            sent.add(host);
+            if (path.equals("info")) {
+                assertNull(form);assertNull(session);
+                if (host.equals(HOST)) throw new SourceApi.Unavailable();
+                return new JSONObject("{\"service\":{},\"books\":[]}");
+            }
+            throw new SourceApi.Rejected("登录未通过");
+        });
+        assertThrows(IOException.class,()->api.login("wrong.invalid","x","y"));
+        assertTrue(sent.isEmpty());
+        String host=api.available("");
+        assertEquals("z-library.qa",host);
+        assertThrows(SourceApi.Rejected.class,()->api.login(host,"x","y"));
+        assertEquals(Arrays.asList(HOST,host,host),sent);
+        sent.clear();
+        assertEquals("z-library.qa", api.available(HOST));
+        assertEquals(Collections.singletonList("z-library.qa"),sent);
+    }
+
+    @Test public void rejectUnverifiedOrCrossAccountSession() {
+        SourceApi api=new SourceApi((h,p,f,s)->p.equals("user/login")?new JSONObject(LOGIN):
+                new JSONObject("{\"user\":{\"id\":43}}"));
+        assertThrows(SourceApi.Rejected.class,()->api.login(HOST,"test@example.invalid","sample"));
+        assertThrows(IOException.class,()->new SourceApi.Session(HOST,"42","bad;cookie=abc"));
+        assertThrows(IOException.class,()->new SourceApi.Session("evil.invalid","42","example_key_9876"));
+    }
+
+    @Test public void htmlRedirectAndServiceErrorsCannotSucceed() {
+        for (int status : new int[]{200,307,503,517})
+            assertThrows(SourceApi.Unavailable.class,()->SourceApi.response(status,"<html>Checking your browser</html>","info"));
+        for (int status : new int[]{401,403,429})
+            assertThrows(IOException.class,()->SourceApi.response(status,LOGIN,"user/login"));
+        assertThrows(SourceApi.Rejected.class,()->SourceApi.response(400,
+                "{\"success\":0,\"error\":\"Access denied\"}","book/search"));
+        assertThrows(SourceApi.Rejected.class,()->SourceApi.response(200,
+                "{\"success\":0,\"error\":\"bad password\"}","user/login"));
+    }
+}

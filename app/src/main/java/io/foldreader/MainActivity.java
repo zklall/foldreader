@@ -21,6 +21,7 @@ public final class MainActivity extends BaseActivity {
     private static final String HOST = "reader.invalid";
     private WebView library;
     private Updates updates;
+    private SourceClient sourceClient;
     private WindowInfoTrackerCallbackAdapter tracker;
     private String hinge = "null";
     private final Consumer<WindowLayoutInfo> onLayout = info -> {
@@ -51,6 +52,7 @@ public final class MainActivity extends BaseActivity {
         settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
         updates = new Updates(this, this::js);
+        sourceClient = new SourceClient(this, this::js);
         library.addJavascriptInterface(updates, "Update");
         library.addJavascriptInterface(new Bridge(), "Device");
         library.setWebViewClient(new WebViewClient() {
@@ -133,11 +135,15 @@ public final class MainActivity extends BaseActivity {
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
         }
         @JavascriptInterface public void source(String query, boolean login) {
-            runOnUiThread(() -> startActivityForResult(new Intent(MainActivity.this, SourceActivity.class)
-                    .putExtra("query",query).putExtra("login",login), 2));
+            runOnUiThread(() -> {
+                if (login) sourceClient.login("");
+                else if (query != null && !query.trim().isEmpty()) sourceClient.search(query.trim());
+                else startActivityForResult(new Intent(MainActivity.this, SourceActivity.class), 2);
+            });
         }
+        @JavascriptInterface public boolean signedIn() { return sourceClient.signedIn(); }
         @JavascriptInterface public void clearSession() {
-            IO.execute(() -> new SourceAccount(getApplicationContext()).clear());
+            sourceClient.clear();
             runOnUiThread(() -> {
                 WebStorage.getInstance().getOrigins(origins -> {
                     for (Object origin : origins.keySet()) {
@@ -191,5 +197,5 @@ public final class MainActivity extends BaseActivity {
         super.onStop();
     }
     @Override public void onBackPressed() { js("window.back ? window.back() : Device.exit()"); }
-    @Override protected void onDestroy() { library.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { sourceClient.close(); library.destroy(); super.onDestroy(); }
 }

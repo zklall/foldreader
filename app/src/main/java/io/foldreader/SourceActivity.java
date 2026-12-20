@@ -26,7 +26,6 @@ public final class SourceActivity extends BaseActivity {
     private TextView domain;
     private ProgressBar progress;
     private boolean loadingBook;
-    private SourceSignIn signIn;
 
     private static final java.util.concurrent.ExecutorService DIRECTORY_IO =
             java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -35,7 +34,6 @@ public final class SourceActivity extends BaseActivity {
     private SourceLinks routes;
     private boolean refreshing, waiting, opening;
     private String query;
-    private boolean login;
     private String pageScript, lastProblem, browserHost;
     private int attempts;
     private final Runnable timeout = () -> { if (opening) failed(web, "连接超时"); };
@@ -83,23 +81,23 @@ public final class SourceActivity extends BaseActivity {
         bar.addView(domain,new LinearLayout.LayoutParams(0,-1,1));
         bar.addView(action(R.drawable.switch_site, "切换书源", v -> {
             if (!loadingBook && !waiting) {
-                if (web == null) begin(query, login);
+                if (web == null) begin(query);
                 else { lastProblem = "已切换全部入口"; advance(); }
             }
         }), dp(48),-1);
         bar.addView(action(R.drawable.refresh, "刷新", v -> {
             if (loadingBook) return;
-            if (web == null || (opening && !web.isShown())) begin(query, login);
+            if (web == null || (opening && !web.isShown())) begin(query);
             else web.reload();
         }), dp(48),-1);
-        bar.addView(action(R.drawable.home, "首页", v -> begin("", false)), dp(48),-1);
+        bar.addView(action(R.drawable.home, "首页", v -> begin("")), dp(48),-1);
         root.addView(bar,-1,dp(54));
         progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         root.addView(progress,-1,dp(3));
         viewer = new FrameLayout(this);
         root.addView(viewer,new LinearLayout.LayoutParams(-1,0,1));
         display(root);
-        begin(getIntent().getStringExtra("query"), getIntent().getBooleanExtra("login", false));
+        begin("");
     }
 
     private List<String> cached() {
@@ -128,14 +126,13 @@ public final class SourceActivity extends BaseActivity {
         });
     }
 
-    private void begin(String query, boolean login) {
+    private void begin(String query) {
         if (loadingBook) return;
         this.query = query;
-        this.login = login;
         attempts = 0;
         lastProblem = "未连接";
         browserHost = null;
-        routes = new SourceLinks(query, login, prefs.getString("last", ""), cached());
+        routes = new SourceLinks(query, false, prefs.getString("last", ""), cached());
         refreshDirectory(false);
         advance();
     }
@@ -143,7 +140,6 @@ public final class SourceActivity extends BaseActivity {
     private void disposeWeb() {
         viewer.removeCallbacks(timeout);
         opening = false;
-        if (signIn != null) signIn.close();
         WebView previous = web;
         web = null;
         viewer.removeAllViews();
@@ -181,14 +177,14 @@ public final class SourceActivity extends BaseActivity {
             options.addView(issue);
             Button retry = new Button(this);
             retry.setText("重新连接");
-            retry.setOnClickListener(v -> begin(query, login));
+            retry.setOnClickListener(v -> begin(query));
             options.addView(retry);
             if (browserHost != null) {
                 Button external = new Button(this);
                 external.setText("在浏览器打开 " + browserHost);
                 external.setOnClickListener(v -> {
                     // Reconstruct the initial request. Do not forward cookies, form data or redirects.
-                    Uri url = Uri.parse(SourceLinks.browserEntry(browserHost, query, login));
+                    Uri url = Uri.parse(SourceLinks.browserEntry(browserHost, query, false));
                     try { startActivity(new Intent(Intent.ACTION_VIEW, url)); }
                     catch (android.content.ActivityNotFoundException e) { toast("未找到浏览器"); }
                 });
@@ -205,7 +201,6 @@ public final class SourceActivity extends BaseActivity {
         web.setVisibility(View.INVISIBLE);
         viewer.addView(web, new FrameLayout.LayoutParams(-1, -1));
         viewer.postDelayed(timeout, 12000);
-        signIn = new SourceSignIn(this, web, login);
         configure(web);
         web.loadUrl(entry);
     }
@@ -214,7 +209,6 @@ public final class SourceActivity extends BaseActivity {
     private void failed(WebView view, String problem) {
         if (view != web || !opening) return;
         lastProblem = problem;
-        if (signIn != null) signIn.close();
         opening = false;
         viewer.removeCallbacks(timeout);
         viewer.post(() -> {
@@ -269,10 +263,7 @@ public final class SourceActivity extends BaseActivity {
             @Override public void onPageFinished(WebView view, String url) {
                 if (view != web || url == null || !url.equals(view.getUrl())) return;
                 CookieManager.getInstance().flush();
-                if (!opening) {
-                    if (view.isShown() && !routes.site(url).isEmpty()) signIn.inspect(url);
-                    return;
-                }
+                if (!opening) return;
                 String site = routes.site(url);
                 if (site.isEmpty()) { failed(view, "未验证的跳转"); return; }
                 int generation = navigation;
@@ -281,16 +272,14 @@ public final class SourceActivity extends BaseActivity {
                     switch (SourcePage.classify(httpStatus, result)) {
                         case LIBRARY:
                             reveal(view, site);
-                            signIn.inspect(url);
                             break;
                         case VERIFY:
-                            // Keep the page interactive. Only a subsequent, verified library page may sign in.
+                            // Leave interactive verification to the visitor.
                             viewer.removeCallbacks(timeout);
                             view.setVisibility(View.VISIBLE);
                             browserHost = site;
                             break;
                         case SHOW_ONLY:
-                            signIn.close();
                             reveal(view, "");
                             if (httpStatus == 403) toast("站点拒绝访问（403）");
                             break;
@@ -314,10 +303,9 @@ public final class SourceActivity extends BaseActivity {
             }
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse response) {
                 if (v != web || !r.isForMainFrame()) return;
-                if (!opening) { signIn.close(); return; }
+                if (!opening) return;
                 httpStatus = response.getStatusCode();
                 if (httpStatus == 401 || httpStatus == 429) {
-                    signIn.close();
                     reveal(v, "");
                 } else if (httpStatus == 404 || httpStatus == 410) {
                     routes.missingRoute(r.getUrl().toString());

@@ -55,18 +55,6 @@ public class SourceLinksTest {
         assertNull(routes.next());
     }
 
-    @Test public void discoveringASiteNeverGrantsItPasswordAccess() {
-        Set<String> consent = Collections.singleton("z-lib.sk");
-        long day = 86400000L, now = 30*day;
-        assertTrue(SourceAccount.authorized("z-lib.sk",consent,0,now));
-        assertFalse(SourceAccount.authorized("z-lib.fm",consent,0,now));
-        assertFalse(SourceAccount.authorized("zh.z-lib.sk",consent,0,now));
-        assertFalse(SourceAccount.authorized("z-lib.new",consent,0,now));
-        assertFalse(SourceAccount.authorized("z-lib.new",consent,now+1,now));
-        assertTrue(SourceAccount.authorized("z-lib.new",consent,now-day,now));
-        assertFalse(SourceAccount.authorized("z-lib.new",consent,now-14*day,now));
-    }
-
     @Test public void aMissingPathCanOnlyFallBackOnce() {
         SourceLinks routes = links("book", false);
         for (String url; (url = routes.next()) != null;) routes.missingRoute(url);
@@ -121,7 +109,6 @@ public class SourceLinksTest {
         SourceLinks old = new SourceLinks("", false, "", SourceLinks.BUILTIN);
         for (String site : SourceLinks.BACKUP) {
             assertEquals(site, old.site("https://" + site + "/"));
-            assertFalse(SourceAccount.authorized(site,new HashSet<>(SourceLinks.BUILTIN),0,123456));
         }
         assertEquals(SourceLinks.BACKUP, SourceDirectory.combine(Collections.emptyList(),SourceLinks.BACKUP));
         List<String> merged = SourceDirectory.combine(Arrays.asList("z-lib.one","z-lib.two","z-lib.sk"), result);
