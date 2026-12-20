@@ -36,7 +36,9 @@ public final class SourceActivity extends BaseActivity {
     private boolean refreshing, waiting, opening;
     private String query;
     private boolean login;
-    private final Runnable timeout = () -> { if (opening) failed(web); };
+    private String pageScript, lastProblem, browserHost;
+    private int attempts;
+    private final Runnable timeout = () -> { if (opening) failed(web, "连接超时"); };
 
     private ImageButton action(int drawable, String label, View.OnClickListener listener) {
         ImageButton button = new ImageButton(this);
@@ -61,6 +63,12 @@ public final class SourceActivity extends BaseActivity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("source-directory", MODE_PRIVATE);
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                getAssets().open("source-page.js"), "UTF-8"))) {
+            StringBuilder script = new StringBuilder();
+            for (String line; (line = reader.readLine()) != null;) script.append(line).append('\n');
+            pageScript = script.toString();
+        } catch (IOException e) { toast("无法读取书源配置"); finish(); return; }
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         LinearLayout bar = new LinearLayout(this);
@@ -73,9 +81,15 @@ public final class SourceActivity extends BaseActivity {
         domain.setTextSize(14);
         domain.setMaxLines(2);
         bar.addView(domain,new LinearLayout.LayoutParams(0,-1,1));
+        bar.addView(action(R.drawable.switch_site, "切换书源", v -> {
+            if (!loadingBook && !waiting) {
+                if (web == null) begin(query, login);
+                else { lastProblem = "已切换全部入口"; advance(); }
+            }
+        }), dp(48),-1);
         bar.addView(action(R.drawable.refresh, "刷新", v -> {
             if (loadingBook) return;
-            if (opening || web == null) begin(query, login);
+            if (web == null || (opening && !web.isShown())) begin(query, login);
             else web.reload();
         }), dp(48),-1);
         bar.addView(action(R.drawable.home, "首页", v -> begin("", false)), dp(48),-1);
@@ -118,6 +132,9 @@ public final class SourceActivity extends BaseActivity {
         if (loadingBook) return;
         this.query = query;
         this.login = login;
+        attempts = 0;
+        lastProblem = "未连接";
+        browserHost = null;
         routes = new SourceLinks(query, login, prefs.getString("last", ""), cached());
         refreshDirectory(false);
         advance();
@@ -153,13 +170,35 @@ public final class SourceActivity extends BaseActivity {
         progress.setIndeterminate(false);
         progress.setProgress(0);
         if (entry == null) {
-            domain.setText("书源暂不可用");
+            domain.setText("已尝试 " + attempts + " 个入口");
+            LinearLayout options = new LinearLayout(this);
+            options.setOrientation(LinearLayout.VERTICAL);
+            options.setGravity(Gravity.CENTER);
+            TextView issue = new TextView(this);
+            issue.setText(lastProblem);
+            issue.setPadding(0, 0, 0, dp(12));
+            issue.setTextColor(Color.parseColor("#202B28"));
+            options.addView(issue);
             Button retry = new Button(this);
             retry.setText("重新连接");
             retry.setOnClickListener(v -> begin(query, login));
-            viewer.addView(retry, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            options.addView(retry);
+            if (browserHost != null) {
+                Button external = new Button(this);
+                external.setText("在浏览器打开 " + browserHost);
+                external.setOnClickListener(v -> {
+                    // Reconstruct the initial request. Do not forward cookies, form data or redirects.
+                    Uri url = Uri.parse(SourceLinks.browserEntry(browserHost, query, login));
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, url)); }
+                    catch (android.content.ActivityNotFoundException e) { toast("未找到浏览器"); }
+                });
+                options.addView(external);
+            }
+            viewer.addView(options, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
             return;
         }
+        attempts++;
+        if (browserHost == null) browserHost = SourceLinks.host(entry);
         opening = true;
         domain.setText(SourceLinks.host(entry));
         web = new WebView(this);
@@ -172,8 +211,10 @@ public final class SourceActivity extends BaseActivity {
     }
 
     // Always change WebViews outside Chromium callbacks. Events from earlier attempts are stale.
-    private void failed(WebView view) {
+    private void failed(WebView view, String problem) {
         if (view != web || !opening) return;
+        lastProblem = problem;
+        if (signIn != null) signIn.close();
         opening = false;
         viewer.removeCallbacks(timeout);
         viewer.post(() -> {
@@ -198,12 +239,14 @@ public final class SourceActivity extends BaseActivity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         CookieManager.getInstance().setAcceptThirdPartyCookies(browser,false);
         browser.setWebViewClient(new WebViewClient() {
+            private int httpStatus = 200;
+            private int navigation;
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest r) {
                 if (view != web) return true;
                 String url = r.getUrl().toString();
                 if (!r.isForMainFrame()) return !secure(url);
                 if (!routes.site(url).isEmpty()) return false;
-                if (opening) failed(view);
+                if (opening) failed(view, "未验证的跳转");
                 else toast("已阻止跳转到未验证的站点");
                 return true;
             }
@@ -211,11 +254,17 @@ public final class SourceActivity extends BaseActivity {
                 if (view != web) return;
                 if (routes.site(url).isEmpty()) {
                     view.stopLoading();
-                    if (opening) failed(view);
+                    if (opening) failed(view, "未验证的跳转");
                     else toast("已阻止跳转到未验证的站点");
                     return;
                 }
+                navigation++;
+                httpStatus = 200;
                 domain.setText(SourceLinks.host(url));
+                if (opening && view.getVisibility() == View.VISIBLE) {
+                    viewer.removeCallbacks(timeout);
+                    viewer.postDelayed(timeout, 12000);
+                }
             }
             @Override public void onPageFinished(WebView view, String url) {
                 if (view != web || url == null || !url.equals(view.getUrl())) return;
@@ -225,45 +274,56 @@ public final class SourceActivity extends BaseActivity {
                     return;
                 }
                 String site = routes.site(url);
-                if (site.isEmpty()) { failed(view); return; }
-                // Never inspect inputs, cookies or book text. A parked domain can also return HTTP 200.
-                view.evaluateJavascript("(()=>{const t=document.title;"
-                        + "if(/checking your browser|just a moment|security verification|安全验证/i.test(t))return 2;"
-                        + "if(/domain for sale|domain expired|domain seized|access denied/i.test(t))return 0;"
-                        + "return /z[- ]?library/i.test(t)||document.querySelector('z-bookcard,z-search,"
-                        + "form[action=\"/login\"] input[type=password],"
-                        + "meta[property=\"og:site_name\"][content=\"Z-Library\"]')?1:0})()", result -> {
-                    if (view != web || !opening || !url.equals(view.getUrl())) return;
-                    if ("1".equals(result)) {
-                        reveal(view, site);
-                        signIn.inspect(url);
+                if (site.isEmpty()) { failed(view, "未验证的跳转"); return; }
+                int generation = navigation;
+                view.evaluateJavascript(pageScript, result -> {
+                    if (view != web || !opening || generation != navigation || !url.equals(view.getUrl())) return;
+                    switch (SourcePage.classify(httpStatus, result)) {
+                        case LIBRARY:
+                            reveal(view, site);
+                            signIn.inspect(url);
+                            break;
+                        case VERIFY:
+                            // Keep the page interactive. Only a subsequent, verified library page may sign in.
+                            viewer.removeCallbacks(timeout);
+                            view.setVisibility(View.VISIBLE);
+                            browserHost = site;
+                            break;
+                        case SHOW_ONLY:
+                            signIn.close();
+                            reveal(view, "");
+                            if (httpStatus == 403) toast("站点拒绝访问（403）");
+                            break;
+                        case NEXT:
+                            failed(view, httpStatus == 200 ? "无法识别书源页面" :
+                                    "站点响应异常（" + httpStatus + "）");
+                            break;
                     }
-                    else if ("2".equals(result)) reveal(view, "");
-                    else failed(view);
                 });
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (v != web || !r.isForMainFrame()) return;
-                if (opening) failed(v);
+                if (opening) failed(v, e.getErrorCode() == ERROR_HOST_LOOKUP ? "域名解析失败" :
+                        e.getErrorCode() == ERROR_TIMEOUT ? "连接超时" : "网络连接失败");
                 else toast("无法连接书源，请稍后重试");
             }
             @Override public void onReceivedSslError(WebView v, SslErrorHandler handler,
                     android.net.http.SslError error) {
                 handler.cancel();
-                if (v == web && opening && java.util.Objects.equals(error.getUrl(), v.getUrl())) failed(v);
+                if (v == web && opening && java.util.Objects.equals(error.getUrl(), v.getUrl())) failed(v, "安全证书异常");
             }
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse response) {
                 if (v != web || !r.isForMainFrame()) return;
-                signIn.close();
-                if (!opening) return;
-                int code = response.getStatusCode();
-                if (!SourceLinks.retryStatus(code)) {
-                    // Authentication, permission and rate-limit responses belong to this site.
+                if (!opening) { signIn.close(); return; }
+                httpStatus = response.getStatusCode();
+                if (httpStatus == 401 || httpStatus == 429) {
+                    signIn.close();
                     reveal(v, "");
-                    return;
+                } else if (httpStatus == 404 || httpStatus == 410) {
+                    routes.missingRoute(r.getUrl().toString());
+                    failed(v, "页面不存在（" + httpStatus + "）");
                 }
-                if (code == 404 || code == 410) routes.missingRoute(r.getUrl().toString());
-                failed(v);
+                // A 503 can contain a working browser check. Classify the document after loading.
             }
         });
         browser.setWebChromeClient(new WebChromeClient() {

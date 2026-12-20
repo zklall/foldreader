@@ -9,6 +9,9 @@ import java.util.*;
 final class SourceLinks {
     static final List<String> BUILTIN = Collections.unmodifiableList(
             Arrays.asList("z-lib.sk", "z-lib.fm", "z-lib.ps"));
+    // Offline copy of the public list. Never extend the account's initial consent to these sites.
+    static final List<String> BACKUP = Collections.unmodifiableList(
+            Arrays.asList("z-library.gy", "z-library.qa", "z-library.sk", "z-lib.gd", "z-library.website"));
     private final String path;
     private final Set<String> tried = new HashSet<>();
     private final LinkedHashSet<String> hosts = new LinkedHashSet<>();
@@ -20,6 +23,7 @@ final class SourceLinks {
         path = route(query, login);
         include(refreshed);
         hosts.addAll(BUILTIN);
+        if (BUILTIN.containsAll(refreshed)) include(BACKUP);
         if (hosts.contains(last)) preferred = last;
     }
 
@@ -58,6 +62,11 @@ final class SourceLinks {
             if (tried.add(name)) return "https://" + name + "/" + path;
         }
         return null;
+    }
+
+    static String browserEntry(String host, String query, boolean login) {
+        if (!validDomain(host)) throw new IllegalArgumentException();
+        return "https://" + host + "/" + route(query, login);
     }
 
     void missingRoute(String url) {

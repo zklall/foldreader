@@ -14,6 +14,7 @@ public class SourceLinksTest {
         assertEquals("https://z-lib.sk/login", routes.next());
         assertEquals("https://z-lib.fm/login", routes.next());
         assertEquals("https://z-lib.ps/login", routes.next());
+        for (String site : SourceLinks.BACKUP) assertEquals("https://" + site + "/login", routes.next());
         assertNull(routes.next());
         assertNull(routes.fallback());
     }
@@ -46,7 +47,7 @@ public class SourceLinksTest {
 
     @Test public void switchingToANewDirectoryEntryPreservesTheOriginalRequest() {
         SourceLinks routes = links("new book", false);
-        for (int i=0; i<SourceLinks.BUILTIN.size(); i++) assertNotNull(routes.next());
+        for (int i=0; i<SourceLinks.BUILTIN.size()+SourceLinks.BACKUP.size(); i++) assertNotNull(routes.next());
         assertNull(routes.next());
         routes.include(SourceDirectory.parseDirectory(
                 "<section id='useful_link_tab'><a href='https://z-library.new/'>site</a></section>"));
@@ -112,5 +113,40 @@ public class SourceLinksTest {
     @Test public void neverSwitchOnLoginOrRateLimitErrors() {
         for (int code : new int[]{401,403,429}) assertFalse(SourceLinks.retryStatus(code));
         for (int code : new int[]{404,408,410,500,502,504}) assertTrue(SourceLinks.retryStatus(code));
+    }
+
+    @Test public void oldDirectoryCannotSuppressDistinctBackups() {
+        List<String> result = SourceDirectory.combine(SourceLinks.BUILTIN, SourceLinks.BACKUP);
+        assertEquals(SourceLinks.BACKUP, result);
+        SourceLinks old = new SourceLinks("", false, "", SourceLinks.BUILTIN);
+        for (String site : SourceLinks.BACKUP) {
+            assertEquals(site, old.site("https://" + site + "/"));
+            assertFalse(SourceAccount.authorized(site,new HashSet<>(SourceLinks.BUILTIN),0,123456));
+        }
+        assertEquals(SourceLinks.BACKUP, SourceDirectory.combine(Collections.emptyList(),SourceLinks.BACKUP));
+        List<String> merged = SourceDirectory.combine(Arrays.asList("z-lib.one","z-lib.two","z-lib.sk"), result);
+        assertEquals(6, merged.size());
+        assertEquals("z-lib.one", merged.get(0));
+        assertEquals(merged, SourceDirectory.parseList(String.join("\n", merged)));
+    }
+
+    @Test public void verificationMustFinishBeforeLogin() {
+        for (int status : new int[]{200,403,503,517})
+            assertEquals(SourcePage.VERIFY, SourcePage.classify(status, "2"));
+        assertEquals(SourcePage.LIBRARY, SourcePage.classify(200, "1"));
+        for (int status : new int[]{503,517,502}) {
+            assertEquals(SourcePage.NEXT, SourcePage.classify(status, "0"));
+            assertEquals(SourcePage.NEXT, SourcePage.classify(status, "1"));
+        }
+        for (int status : new int[]{401,403,429})
+            assertEquals(SourcePage.SHOW_ONLY, SourcePage.classify(status, "1"));
+        assertEquals(SourcePage.NEXT, SourcePage.classify(200, null));
+    }
+
+    @Test public void externalRetryOnlyRebuildsOriginalRoute() {
+        assertEquals("https://z-lib.sk/login", SourceLinks.browserEntry("z-lib.sk", "ignore", true));
+        assertEquals("https://z-lib.sk/s/x%2Fy", SourceLinks.browserEntry("z-lib.sk", "x/y", false));
+        assertThrows(IllegalArgumentException.class,
+                () -> SourceLinks.browserEntry("z-lib.sk@evil.org", "x", false));
     }
 }

@@ -55,7 +55,19 @@ final class SourceDirectory {
         return new ArrayList<>(names);
     }
 
+    static List<String> combine(List<String> directory, List<String> maintained) {
+        // The built-in domains are always tried by SourceLinks. Do not spend the six
+        // cache slots on them while there are other candidates.
+        LinkedHashSet<String> names = new LinkedHashSet<>(directory);
+        names.addAll(maintained);
+        names.removeAll(SourceLinks.BUILTIN);
+        if (names.isEmpty()) return directory.isEmpty() ? maintained : directory;
+        return new ArrayList<>(names).subList(0, Math.min(LIMIT, names.size()));
+    }
+
     static List<String> fetch() {
+        List<String> directory = Collections.emptyList();
+        List<String> maintained = Collections.emptyList();
         for (String url : new String[]{DIRECTORY, MAINTAINED}) {
             try {
                 Connection session = Jsoup.newSession().followRedirects(false)
@@ -67,13 +79,12 @@ final class SourceDirectory {
                     response = session.newRequest(url).execute();
                 if (response.statusCode() != 200 || !url.equals(response.url().toString())) continue;
                 String body = response.body();
-                List<String> names = DIRECTORY.equals(url) ? parseDirectory(body)
-                        : body.length() <= 512 ? parseList(body) : Collections.emptyList();
-                if (!names.isEmpty()) return names;
+                if (DIRECTORY.equals(url)) directory = parseDirectory(body);
+                else if (body.length() <= 512) maintained = parseList(body);
             } catch (IOException | RuntimeException ignored) {
                 // The last valid list and bundled sites stay available while offline.
             }
         }
-        return Collections.emptyList();
+        return combine(directory, maintained);
     }
 }
