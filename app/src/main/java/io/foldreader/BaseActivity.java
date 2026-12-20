@@ -34,8 +34,12 @@ abstract class BaseActivity extends Activity {
     }
 
     String save(InputStream stream, String name, String mime) throws Exception {
+        return save(stream, name, mime, java.util.Collections.emptyList());
+    }
+
+    String save(InputStream stream, String name, String mime, java.util.List<String> subjects) throws Exception {
         try (InputStream input = stream) {
-            return Books.add(getFilesDir(), input, name, mime, file -> {
+            return Books.add(getFilesDir(), input, name, mime, subjects, file -> {
                 try (PdfRenderer pdf = openPdf(file)) { return pdf.getPageCount(); }
             });
         }

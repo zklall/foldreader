@@ -16,7 +16,7 @@ public class BooksTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
 
     private File ingest(byte[] bytes, String name) throws Exception {
-        String id = Books.add(temp.getRoot(),new ByteArrayInputStream(bytes),name,"",file->8);
+        String id = Books.add(temp.getRoot(),new ByteArrayInputStream(bytes),name,"",java.util.Collections.emptyList(),file->8);
         return new File(temp.getRoot(),id);
     }
     private void entry(ZipOutputStream zip,String name,String value) throws Exception {
@@ -59,6 +59,20 @@ public class BooksTest {
         assertThrows(IOException.class,()->ingest("<html>Login required".getBytes(UTF_8),"fake.txt"));
         assertThrows(IOException.class,()->ingest("PK error".getBytes(UTF_8),"missing.epub"));
         assertEquals(0,temp.getRoot().list().length);
+    }
+    @Test public void downloadAddsSubjectsToExistingBookWithoutLosingData() throws Exception {
+        byte[] text = "我的书籍测试".getBytes(UTF_8);
+        File folder = ingest(text,"旧书名.txt");
+        java.util.List<String> labels = SourceActivity.parseSubjects(
+                "[\"科幻\",\"科幻\",\"<b>\",null,\"Science fiction\"]");
+        assertEquals(2,labels.size());
+        Books.add(temp.getRoot(),new ByteArrayInputStream(text),"new.txt","",labels,file->8);
+        ingest(text,"again.txt");
+        JSONObject meta=new JSONObject(new String(Files.readAllBytes(new File(folder,"info").toPath()),UTF_8));
+        assertEquals("旧书名",meta.getString("title"));
+        assertEquals("科幻",meta.getJSONArray("sourceTags").getString(0));
+        assertEquals("Science fiction",meta.getJSONArray("sourceTags").getString(1));
+        assertTrue(SourceActivity.parseSubjects("invalid").isEmpty());
     }
     @Test public void safeDownloadUrl(){
         assertTrue(SourceActivity.secure("https://example.org/d/2"));

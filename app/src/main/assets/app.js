@@ -24,10 +24,45 @@ function btn(act,pic,label,cls=''){
 }
 const state=JSON.parse(localStorage.getItem('library')||'{}')
 state.books??={}
-let tab='shelf',books=[],tag='',keyword='',searching=false,editing,toastTimer
+let tab='shelf',books=[],category='',keyword='',searching=false,editing,toastTimer
 const save=()=>localStorage.setItem('library', JSON.stringify(state))
 const info=b=>state.books[b.id]??={marks:[]}
-const tags=b=>info(b).tags??b.tags??[]
+const genres=[
+  ['科幻',/科幻|科学幻想|science[- ]fiction|sci[- ]?fi\b|space opera|cyberpunk/i],
+  ['侦探小说',/侦探|偵探|推理|探案|detective|whodunit|mystery fiction/i],
+  ['严肃文学',/严肃文学|嚴肅文學|纯文学|純文學|literary fiction|belles.lettres/i],
+  ['悬疑惊悚',/悬疑|懸疑|惊悚|惊险|惊恐|犯罪|恐怖|mysteries|mystery|thriller|horror|crime fiction/i],
+  ['奇幻',/奇幻|玄幻|魔幻|fantasy/i],
+  ['历史小说',/历史小说|歷史小說|historical fiction|historical novels?/i],
+  ['言情小说',/爱情小说|言情|浪漫小说|romance|love stories/i],
+  ['武侠',/武侠|武俠|wuxia/i],
+  ['古典文学',/古文|古典文学|古典文學|classical literature|classics\b/i],
+  ['散文随笔',/散文|随笔|隨筆|游记|essays?\b|prose\b/i],
+  ['诗歌',/诗歌|詩歌|诗词|诗集|唐诗|poetry|poems?\b/i],
+  ['戏剧',/戏剧|劇本|drama|plays\b/i],
+  ['传记回忆录',/传记|傳記|回忆录|自传|biograph(y|ies)|memoir/i],
+  ['纪实文学',/纪实文学|报告文学|literary non.?fiction|reportage/i],
+  ['儿童文学',/儿童文学|童话|少儿|children.s (fiction|literature)/i]
+]
+const tags=b=>[...new Set([...(b.sourceTags||[]),...(b.tags||[]),...(info(b).tags||[])])]
+function automaticGenres(b){
+  for(const labels of [b.sourceTags,b.tags,info(b).tags]){
+    if(!labels?.length)continue
+    const mapped=genres.filter(([,pattern])=>labels.some(x=>pattern.test(x))).map(([name])=>name)
+    if(mapped.length)return mapped
+  }
+  return ['未分类']
+}
+const categories=b=>info(b).categories??automaticGenres(b)
+const genreNames=()=>[...new Set([...genres.map(([name])=>name),...books.flatMap(categories),'未分类'])]
+let chosen
+function genrePicker(){
+  const selected=chosen??automaticGenres(editing)
+  return ['自动分类',...genreNames()].map(name=>{
+    const active=name==='自动分类'?!chosen:!!chosen&&selected.includes(name)
+    return `<button type="button" class="chip ${active?'active':''}" aria-pressed="${active}" data-act="genre" data-genre="${esc(name)}">${esc(name)}</button>`
+  }).join('')
+}
 const percent=b=>info(b).percent??0
 const progress=b=>percent(b)===100?'已读完':info(b).read?`已读 ${percent(b)}%`:'未读'
 function refresh(){
@@ -42,7 +77,7 @@ function notify(s){
 function busy(on){if(on) notify('正在导入…')}
 function imported(){switchTab('shelf');notify('已加入本地书架')}
 function switchTab(t){
-  tab=t;keyword=tag='';searching=false
+  tab=t;keyword=category='';searching=false
   dismiss();render();window.scrollTo(0,0)
 }
 function modal(label,html){
@@ -70,20 +105,19 @@ function hero(b){
     <b>${info(b).read?progress(b):'开始阅读'} ${icon('next')}</b></button>`
 }
 function chips(){
-  const all=[...new Set(books.flatMap(tags))]
-  return ['' ,...all].map(t=>`<button class="chip ${t===tag?'active':''}" data-act="filter" data-tag="${esc(t)}">${esc(t||'全部')}</button>`).join('')
+  return ['',...genreNames()].map(t=>`<button class="chip ${t===category?'active':''}" aria-pressed="${t===category}" data-act="filter" data-category="${esc(t)}">${esc(t||'全部')}</button>`).join('')
 }
 function results(){
   const q=keyword.trim().toLowerCase()
-  const found=books.filter(b=>(!tag||tags(b).includes(tag)) &&
-    (q.startsWith('#')?tags(b):[b.title,b.author,...tags(b)]).some(s=>s?.toLowerCase().includes(q.replace(/^#/,''))))
+  const found=books.filter(b=>(!category||categories(b).includes(category)) &&
+    (q.startsWith('#')?tags(b):[b.title,b.author,...categories(b),...tags(b)]).some(s=>s?.toLowerCase().includes(q.replace(/^#/,''))))
   $('#count').textContent=found.length
   $('#grid').innerHTML=found.map(b=>`<article data-id="${b.id}">
     <button class="item" data-act="open">${cover(b)}
-      <div class="meta"><h3>${esc(b.title)}</h3><span>${esc(b.author||b.format)}</span>
+      <div class="meta"><h3>${esc(b.title)}</h3><span>${esc(categories(b).join(' · '))}</span>
       <div class="sub">${progress(b)}</div></div>
     </button>${btn('edit','more','管理书籍')}</article>`).join('') ||
-    `<div class="empty">${icon('book')}<p>${books.length?'没有匹配的书籍':'书架还是空的'}</p><button class="primary" data-act="${q?'online':'pick'}">${q?'去书源搜索':'导入本地书籍'}</button></div>`
+    `<div class="empty">${icon('book')}<p>${category&&!q?'还没有「'+esc(category)+'」类书籍':books.length?'没有匹配的书籍':'书架还是空的'}</p><button class="primary" data-act="${q||category?'online':'pick'}">${q||category?'去书源搜索':'导入本地书籍'}</button></div>`
 }
 function render(){
   refresh()
@@ -94,11 +128,12 @@ function render(){
     ${tab==='shelf'?btn('search','search','搜索')+btn('add','add','添加书籍','round'):''}</header><div id="view"></div>`
   if(tab==='mark') return marks(false)
   if(tab==='source') return source()
-  $('#view').innerHTML=`${searching?`<div class="input">${icon('search')}<input id="q" type="search" placeholder="书名、作者或 #标签" value="${esc(keyword)}">${btn('search','close','结束搜索')}</div>`:books.length?hero(books[0]):''}
+  $('#view').innerHTML=`${searching?`<div class="input">${icon('search')}<input id="q" type="search" placeholder="书名、作者、分类或 #标签" value="${esc(keyword)}">${btn('search','close','结束搜索')}</div>`:books.length?hero(books[0]):''}
     <div class="row heading"><h2>我的书架 <small id="count"></small></h2>${btn('view',state.list?'grid':'list','切换视图')}</div>
-    <div id="chips">${chips()}</div>
+    <div class="filters"><div id="chips">${chips()}</div>${btn("categories","grid","全部文学分类")}</div>
     <section id="grid" class="${state.list?'list':''}"></section>`
   results()
+  if(category)$('#chips .active')?.scrollIntoView({block:'nearest',inline:'nearest'})
   if(searching){
     $('#q').oninput=e=>{keyword=e.target.value;results()}
     $('#q').focus()
@@ -126,10 +161,15 @@ function connect(q){
   } catch{notify('请输入有效的 HTTPS 域名')}
 }
 function edit(b){
-  editing=b
+  editing=b;chosen=info(b).categories?.slice()
   modal(b.title,`<p class="hint">${esc(b.author)} · ${b.format} · ${b.bytes?(b.bytes/1048576).toFixed(2)+' MB':'内置选集'}</p>
-    <label>标签<input id="tags" value="${esc(tags(b).join('，'))}" placeholder="用逗号分隔多个标签"></label>
-    <button class="primary full" data-act="saveTags">保存标签</button>
+    ${b.sourceTags?.length?`<p class="hint">Z-Library 标签 · ${esc(b.sourceTags.join('、'))}</p>`:''}
+    ${b.tags?.length?`<p class="hint">${b.added?'EPUB 主题':'选集标签'} · ${esc(b.tags.join('、'))}</p>`:''}
+    <h3 class="groupTitle">文学分类 <small>可多选</small></h3>
+    <p class="hint">自动识别 · ${esc(automaticGenres(b).join('、'))}</p>
+    <div id="picker" class="wrap">${genrePicker()}</div>
+    <label>自定义标签<input id="tags" value="${esc((info(b).tags||[]).join('，'))}" placeholder="用逗号分隔多个标签"></label>
+    <button class="primary full" data-act="saveTags">保存分类和标签</button>
     <button class="danger" data-act="delete">从书架移除</button>`)
 }
 document.addEventListener('click',e=>{
@@ -144,8 +184,26 @@ document.addEventListener('click',e=>{
     case 'pick':dismiss();return Device.pick()
     case 'search':searching=!searching;keyword='';return render()
     case 'view':state.list=!state.list;save();return render()
-    case 'filter':tag=el.dataset.tag;$('#chips').innerHTML=chips();return results()
-    case 'online':tab='source';return render()
+    case 'categories':return modal('文学分类',`<div class="wrap">${chips()}</div>`)
+    case 'filter':
+      category=el.dataset.category
+      dismiss()
+      $('#chips').innerHTML=chips()
+      $('#chips .active').scrollIntoView({block:'nearest',inline:'nearest'})
+      return results()
+    case 'genre':{
+      const name=el.dataset.genre
+      if(name==='自动分类') chosen=undefined
+      else if(name==='未分类') chosen=['未分类']
+      else {
+        chosen=(chosen||[]).filter(x=>x!=='未分类')
+        chosen=chosen.includes(name)?chosen.filter(x=>x!==name):[...chosen,name]
+        if(!chosen.length)chosen=undefined
+      }
+      $('#picker').innerHTML=genrePicker()
+      return
+    }
+    case 'online':keyword=keyword.trim()||category;tab='source';return render()
     case 'login':return connect('')
     case 'logout':Device.clearSession();return
     case 'add':return modal('添加书籍',`<button class="choice" data-act="pick">${icon('file')}本地导入 <small>EPUB / PDF / TXT</small></button>
@@ -153,7 +211,8 @@ document.addEventListener('click',e=>{
     case 'edit':return edit(b)
     case 'saveTags':
       info(editing).tags=[...new Set($('#tags').value.split(/[,，、]/).map(x=>x.trim()).filter(Boolean))]
-      save();tag='';dismiss();return render()
+      info(editing).categories=chosen
+      save();category='';dismiss();return render()
     case 'delete':return modal('移除这本书？','<p>本地副本、书签和阅读进度将一同移除。</p><button class="danger" data-act="confirm">确认移除</button>')
     case 'confirm':
       if(editing.added){Device.remove(editing.id);delete state.books[editing.id]}
@@ -166,7 +225,7 @@ document.addEventListener('click',e=>{
 function back(){
   if(!$('#shade').hidden)return dismiss()
   if(!$('#reader').hidden)return closeBook()
-  if(tab!=='shelf'||searching||tag)return switchTab('shelf')
+  if(tab!=='shelf'||searching||category)return switchTab('shelf')
   Device.exit()
 }
 render()

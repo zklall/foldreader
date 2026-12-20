@@ -13,6 +13,9 @@ import java.net.URI;
 import java.net.URL;
 import java.net.HttpURLConnection;
 import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
+import org.json.JSONArray;
 
 // The remote browser has no JavaScript bridge and cannot access the reader's local files.
 public final class SourceActivity extends BaseActivity {
@@ -94,21 +97,53 @@ public final class SourceActivity extends BaseActivity {
             if (!secure(url)) { toast("仅支持 HTTPS 直链，可用浏览器下载后导入"); return; }
             if (loadingBook) { toast("正在下载，请稍候"); return; }
             String name = URLUtil.guessFileName(url,disposition,mime);
-            new AlertDialog.Builder(this).setTitle("下载到本地书架")
-                .setMessage(name + "\n" + Uri.parse(url).getHost() + "\n\n仅下载你有权使用的书籍。")
-                .setNegativeButton("取消",null)
-                .setPositiveButton("下载", (d,i) -> {
-                    loadingBook = true;
-                    progress.setIndeterminate(true);
-                    domain.setText("下载中，请稍候");
-                    String ref = web.getUrl();
-                    IO.execute(() -> download(url,ua,name,ref));
-                }).show();
+            String ref = web.getUrl();
+            try (InputStream input = getAssets().open("subjects.js");
+                 BufferedReader r = new BufferedReader(new InputStreamReader(input, "UTF-8"))) {
+                StringBuilder script = new StringBuilder();
+                for (String line; (line = r.readLine()) != null;) script.append(line).append('\n');
+                web.evaluateJavascript(script.toString(), result -> {
+                    if (!isFinishing() && !isDestroyed())
+                        confirmDownload(url,ua,name,ref,parseSubjects(result));
+                });
+            } catch (IOException e) {
+                confirmDownload(url,ua,name,ref,new ArrayList<>());
+            }
         });
         web.loadUrl(query.isEmpty() ? home : home + "/s/" + Uri.encode(query));
     }
 
-    private void download(String url, String agent, String name, String ref) {
+    static List<String> parseSubjects(String result) {
+        List<String> subjects = new ArrayList<>();
+        if (result == null || result.length() > 24000) return subjects;
+        try {
+            JSONArray array = new JSONArray(result);
+            for (int i = 0; i < array.length() && subjects.size() < 32; i++) {
+                if (!(array.opt(i) instanceof String)) continue;
+                String s = array.getString(i).trim();
+                if (!s.isEmpty() && s.length() <= 80 && !subjects.contains(s)
+                        && !s.matches("(?s).*[\\p{Cntrl}<>\\u202a-\\u202e].*")) subjects.add(s);
+            }
+        } catch (org.json.JSONException ignored) {}
+        return subjects;
+    }
+
+    private void confirmDownload(String url, String ua, String name, String ref, List<String> subjects) {
+        String labels = subjects.isEmpty() ? "" : "\n\n书源标签 · " +
+                String.join("、", subjects.subList(0,Math.min(4,subjects.size()))) +
+                (subjects.size() > 4 ? "…" : "");
+        new AlertDialog.Builder(this).setTitle("下载到本地书架")
+            .setMessage(name + "\n" + Uri.parse(url).getHost() + labels + "\n\n仅下载你有权使用的书籍。")
+            .setNegativeButton("取消",null)
+            .setPositiveButton("下载", (d,i) -> {
+                loadingBook = true;
+                progress.setIndeterminate(true);
+                domain.setText("下载中，请稍候");
+                IO.execute(() -> download(url,ua,name,ref,subjects));
+            }).show();
+    }
+
+    private void download(String url, String agent, String name, String ref, List<String> subjects) {
         try {
             for (int hops = 0; hops <= 6 && secure(url); hops++) {
                 HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
@@ -131,7 +166,7 @@ public final class SourceActivity extends BaseActivity {
                     String type = conn.getContentType();
                     String mime = type == null ? "" : type.split(";")[0].toLowerCase(Locale.ROOT);
                     if (mime.contains("html")) throw new IOException("书源返回了网页，请重新登录或检查下载额度");
-                    save(conn.getInputStream(),name,mime);
+                    save(conn.getInputStream(),name,mime,subjects);
                     runOnUiThread(() -> { setResult(RESULT_OK,new Intent()); finish(); });
                     return;
                 } finally { conn.disconnect(); }

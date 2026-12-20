@@ -2,6 +2,9 @@
 const reader=$('#reader')
 let current,position,hinge=null,spread=1,group,turns=[],page=0,request=0,loaded=false
 const isPdf=()=>current.format==='PDF'
+const reversed=()=>info(current).order==='rtl'
+const paired=index=>index-index%spread
+const physicalTurn=step=>turn(reversed()?-step:step)
 function fold(rect){
   hinge=rect?.map(x=>Math.round(x/devicePixelRatio))
   if(current)resizeReader()
@@ -14,6 +17,7 @@ function closeBook(){
 }
 function openBook(b,pos){
   current=b;loaded=false;dismiss()
+  reader.classList.remove('quiet')
   position=pos??info(b).position??0
   reader.hidden=false
   document.body.classList.add('reading')
@@ -22,6 +26,7 @@ function openBook(b,pos){
     <button data-act="settings" class="icon font">Aa</button>
     ${btn('bookmark','mark','添加书签')}</div>
     <div id="viewport"><div id="flow"></div></div>
+    <div id="folios"></div>
     <div class="row controls">${btn('toc','list','目录和进度')}
     ${btn('prev','back','上一页')}<button id="stats" data-act="toc"></button>${btn('next','next','下一页')}
     ${btn('marks','book','本书书签')}</div>`
@@ -31,12 +36,12 @@ function openBook(b,pos){
   pane.ontouchend=e=>{
     if(!touch||visualViewport.scale>1.05)return
     const end=e.changedTouches[0],x=end.clientX-touch.clientX,y=end.clientY-touch.clientY
-    if(Math.abs(x)>45&&Math.abs(x)>Math.abs(y)){e.preventDefault();turn(x<0?1:-1)}
+    if(Math.abs(x)>45&&Math.abs(x)>Math.abs(y)){e.preventDefault();physicalTurn(x<0?1:-1)}
   }
   pane.onclick=e=>{
     if(!getSelection().isCollapsed||visualViewport.scale>1.05)return
     const x=e.clientX/innerWidth
-    if(x<.33||x>.67)turn(x<.33?-1:1)
+    if(x<.33||x>.67)physicalTurn(x<.33?-1:1)
     else reader.classList.toggle('quiet')
   }
   load(position)
@@ -58,6 +63,14 @@ function size(){
   reader.style.setProperty('--font',(state.font||19)+'px')
   reader.dataset.theme=state.theme||'paper'
   reader.classList.toggle('spread',spread===2)
+  reader.classList.toggle('reverse',reversed())
+  const controls=reader.querySelector('.controls')
+  for(const action of ['prev','next']){
+    const button=controls.querySelector('[data-act='+action+']')
+    const left=(action==='prev')!==reversed()
+    button.style.order=left?1:3
+    button.innerHTML=icon(left?'back':'next')
+  }
 }
 function chapterIndex(offset){
   return current.chapters.findLastIndex ? current.chapters.findLastIndex(c=>c.start<=offset)
@@ -68,7 +81,7 @@ function groups(chapters){
   for(const c of chapters){
     let g=result[result.length-1]
     if(!g||g.size+c.size>24000){
-      g={start:c.start,size:0,parts:[]}
+      g={start:c.start,size:0,parts:[],number:result.length+1}
       result.push(g)
     }
     g.parts.push(c);g.size+=c.size
@@ -127,9 +140,14 @@ function paginate(pos){
   const flow=$('#flow')
   flow.style.transform=''
   const stride=(flow.clientWidth+parseFloat(reader.style.getPropertyValue('--gap')))/spread
-  const left=flow.getBoundingClientRect().left
+  const box=flow.getBoundingClientRect()
   const range=document.createRange()
-  const column=rect=>Math.max(0,Math.floor((rect.left-left+1)/stride))
+  // Reverse the column progression only. The text inside each page stays horizontal.
+  const rtl=reversed()
+  const column=rect=>{
+    const distance=rtl?box.right-rect.right:rect.left-box.left
+    return Math.max(0,Math.floor((distance+1)/stride))
+  }
   turns=[group.start]
   for(const p of flow.querySelectorAll('p')){
     const start=+p.dataset.offset
@@ -150,8 +168,7 @@ function paginate(pos){
       turns[col]=start+lo
     }
   }
-  page=Math.max(0,turns.filter(x=>x<=pos).length-1)
-  if(spread===2&&page===turns.length-1&&page>0&&page%2)page--
+  page=paired(Math.max(0,turns.filter(x=>x<=pos).length-1))
   display(pos)
 }
 function display(pos){
@@ -159,7 +176,7 @@ function display(pos){
   const flow=$('#flow'),data=info(current)
   let end,percentRead
   if(isPdf()){
-    page=pos;end=Math.min(page+spread,current.pages)
+    page=paired(pos);end=Math.min(page+spread,current.pages)
     flow.innerHTML=''
     for(let i=page;i<end;i++){
       const image=document.createElement('img')
@@ -171,16 +188,22 @@ function display(pos){
     percentRead=Math.floor(end/current.pages*100)
   }else{
     const stride=(flow.clientWidth+parseFloat(reader.style.getPropertyValue('--gap')))/spread
-    flow.style.transform=`translateX(${-page*stride}px)`
+    flow.style.transform=`translateX(${(reversed()?1:-1)*page*stride}px)`
     end=turns[page+spread]??(group.start+group.size)
     percentRead=Math.floor(end/current.length*100)
   }
+  const pages=isPdf()?current.pages:turns.length
+  const section=!isPdf()&&group.size<current.length?`第 ${group.number} 段 · `:''
+  $('#folios').innerHTML=Array.from({length:spread},(_,n)=>{
+    const number=page+n+1
+    return number>pages?'<span></span>':`<span>${section}${number} / ${pages}</span>`
+  }).join('')
   Object.assign(data,{position,percent:percentRead,read:Date.now()})
   save()
   const mark=reader.querySelector('.mark')
   mark.classList.toggle('on',data.marks.some(m=>m.pos===pos))
   mark.parentElement.setAttribute('aria-label',mark.classList.contains('on')?'取消书签':'添加书签')
-  $('#stats').textContent=(isPdf()?`${page+1} / ${current.pages} · `:'')+percentRead+'%'
+  $('#stats').textContent=percentRead+'%'
   reader.querySelector('[data-act=prev]').disabled=page===0&&(isPdf()||group.start===0)
   reader.querySelector('[data-act=next]').disabled=end===(isPdf()?current.pages:current.length)
 }
@@ -190,8 +213,7 @@ function turn(direction){
   if(isPdf()){
     if(target<current.pages)display(Math.max(0,target))
   }else if(target<0){
-    if(page>0) {page=0;display(turns[0])}
-    else if(group.start>0)load(group.start-1,true)
+    if(group.start>0)load(group.start-1,true)
   }else if(target>=turns.length){
     const end=group.start+group.size
     if(end<current.length)load(end)
@@ -249,7 +271,16 @@ function readerEvent(act,el,b){
     case 'settings':
       modal('阅读设置',`${isPdf()?'<p>双指缩放 PDF 页面</p>':`<div class="row"><span>字号</span><button class="icon" data-act="smaller">A−</button><span id="pt">${state.font||19}</span><button class="icon" data-act="larger">A+</button></div>`}
         <div class="themes">${['原纸','暖黄','夜间'].map((t,i)=>`<button data-act="theme" data-theme="${['paper','warm','night'][i]}">${t}</button>`).join('')}</div>
-        <p class="hint">左右滑动或点按两侧翻页，点按中间隐藏工具栏。展开宽屏后自动显示双页。</p>`)
+        <h3>本书阅读顺序</h3>
+        <div class="order">
+          <button data-act="order" data-order="ltr" aria-pressed="${!reversed()}"><span>1 │ 2</span>从左到右</button>
+          <button data-act="order" data-order="rtl" aria-pressed="${reversed()}"><span>2 │ 1</span>从右到左</button>
+        </div>
+        <p class="hint">${reversed()?'先读右页，再读左页。向右滑或点左侧翻到下一组。':'先读左页，再读右页。向左滑或点右侧翻到下一组。'}点中间隐藏工具栏。</p>`)
+      return
+    case 'order':
+      info(current).order=el.dataset.order
+      save();resizeReader();dismiss()
       return
     case 'smaller':case 'larger':
       state.font=Math.max(14,Math.min(32,(state.font||19)+(act==='larger'?1:-1)))

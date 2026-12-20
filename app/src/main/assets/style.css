@@ -129,3 +129,32 @@ label input{font-weight:400}
 .entry{border-bottom:1px solid var(--line)}
 .entry button:first-child{text-align:left;flex:1;padding:16px 0;overflow-wrap:anywhere}
 #seek{accent-color:var(--green);padding:0;min-height:44px}
+.filters{display:flex;align-items:center;gap:6px}
+.filters #chips{flex:1;min-width:0}
+.filters .icon{width:34px;color:var(--green);border-left:1px solid var(--line);padding-left:6px;min-height:28px}
+.filters .i{width:20px}
+.wrap{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.wrap .chip{min-height:37px;padding:6px 14px}
+.groupTitle{margin-top:22px}
+#sheet .hint{overflow-wrap:anywhere}
+#reader.spread:before{content:'';position:absolute;top:0;bottom:0;left:50%;width:42px;transform:translateX(-50%);pointer-events:none;background:linear-gradient(90deg,transparent,#4233180b 39%,#34281224 49%,#fff3 52%,#4735140a 67%,transparent)}
+#reader .controls{position:relative}
+#stats{order:2}
+.controls [data-act=marks]{order:4}
+#reader.reverse #flow{direction:rtl}
+#flow section{direction:ltr}
+#folios{display:flex;align-items:center;justify-content:center;gap:var(--gap);font:13px Georgia,serif;letter-spacing:.06em;opacity:.68;min-height:17px}
+#folios span{flex:1;text-align:center}
+.reverse #folios{flex-direction:row-reverse}
+.order{display:flex;gap:12px;margin-top:10px}
+.order button{flex:1;border-radius:13px;border:1px solid var(--line);padding:12px;font-size:14px}
+.order button[aria-pressed=true]{color:var(--green);border-color:var(--green);background:var(--soft);font-weight:bold}
+.order span{display:block;font:20px Georgia,serif;margin-bottom:8px}
+@media(max-height:420px){#reader .row{height:44px}#viewport{margin:3px 0}}
+#chips .chip{padding-inline:14px}
+#reader.spread #stats{position:fixed;right:calc(5vw + 95px);top:7px;min-width:42px;opacity:.76}
+#reader.spread .name{max-width:34%}
+#reader.spread .controls{display:grid;grid-template-columns:42px 1fr 1fr 42px;gap:10px}
+#reader.spread .controls .icon{justify-self:center}
+#reader .top>:first-child{margin-right:0}
+#reader .top .name{margin-right:auto}

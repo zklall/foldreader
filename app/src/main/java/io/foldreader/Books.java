@@ -33,7 +33,7 @@ final class Books {
 
     // Publish only fully parsed books. The content ID keeps existing notes on re-import.
     static synchronized String add(File root, InputStream input, String name, String mime,
-                                   PdfInfo pdf) throws Exception {
+                                   List<String> subjects, PdfInfo pdf) throws Exception {
         File tmp = Files.createTempDirectory(root.toPath(), "import-").toFile();
         try {
             File original = new File(tmp, "source");
@@ -50,13 +50,24 @@ final class Books {
             StringBuilder id = new StringBuilder();
             for (byte b : hash.digest()) id.append(String.format(Locale.ROOT, "%02x", b));
             File dest = new File(root, id.toString());
-            if (dest.isDirectory()) return id.toString();
+            if (dest.isDirectory()) {
+                if (!subjects.isEmpty()) {
+                    File info = new File(dest,"info");
+                    JSONObject old = new JSONObject(new String(Files.readAllBytes(info.toPath()), UTF_8));
+                    old.put("sourceTags",new JSONArray(subjects));
+                    File updated = new File(tmp,"info");
+                    Files.write(updated.toPath(),old.toString().getBytes(UTF_8));
+                    Files.move(updated.toPath(),info.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                }
+                return id.toString();
+            }
             byte[] head = new byte[5];
             try (DataInputStream in = new DataInputStream(new FileInputStream(original))) {
                 in.readFully(head);
             }
             String title = name.replaceFirst("(?i)\\.(epub|pdf|txt)$", "");
             JSONObject meta = new JSONObject().put("id", id.toString()).put("title", title)
+                    .put("sourceTags",new JSONArray(subjects))
                     .put("added", System.currentTimeMillis()).put("bytes", original.length());
             Books book = new Books(tmp);
             if (new String(head, US_ASCII).equals("%PDF-")) {
