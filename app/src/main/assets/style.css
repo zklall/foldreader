@@ -234,17 +234,10 @@ details[open] .next{transform:rotate(90deg)}
 .hero>.original{position:absolute;right:2%;top:6%;width:30%;height:88%}
 .hero.with-photo strong{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 @media(min-width:700px){.hero>.original{right:8%;width:25%}}
-.update-page{max-width:900px;margin:0 auto}
-.update-brand,.update-panel{text-align:center;display:flex;align-items:center;justify-content:center;flex-direction:column}
-.update-brand{min-height:clamp(164px,33vh,312px);gap:8px;background:linear-gradient(90deg,var(--paper),transparent 10%,transparent 90%,var(--paper)),linear-gradient(#faf9f46b,#faf9f4ed),url(hills.svg) center/cover;mask-image:linear-gradient(transparent,#000 17%,#000 80%,transparent);-webkit-mask-image:linear-gradient(transparent,#000 17%,#000 80%,transparent)}
-.update-brand .logo{transform:scale(1.65);margin:10px}
-.update-brand h2{font-size:28px;letter-spacing:.16em;text-indent:.16em}
-.update-brand span,.update-panel p{color:var(--muted)}
-.update-panel{max-width:320px;margin:24px auto;width:100%;gap:10px}
-.update-panel [role=status],.credentials button{display:flex;align-items:center;justify-content:center;gap:9px;color:var(--pine)}
-.update-panel h2{font-size:18px}
-.update-panel .track,.credentials{width:100%}
-.credentials{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
-.credentials button{min-height:44px;color:var(--muted);font-size:14px}
-.credentials .i{width:20px}
-@media(min-width:700px){.sources.update-page{display:grid;grid-template-columns:1fr 1fr;gap:10%;margin-top:8vh}}
+.toggle{margin-left:auto;width:40px;padding:3px;border-radius:16px;background:var(--muted)}
+.toggle:before{content:'';display:block;background:white;width:18px;height:18px;border-radius:50%}
+[aria-checked=true] .toggle{background:var(--pine)}
+[aria-checked=true] .toggle:before{transform:translateX(16px)}
+.version{border-top:1px solid var(--line);min-height:50px}
+#update-panel [role=status]{padding:8px 0;color:var(--pine)}
+#update-panel .track{width:100%;margin:10px 0}

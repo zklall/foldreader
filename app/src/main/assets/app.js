@@ -135,15 +135,14 @@ function results(){
 }
 function render(){
   refresh()
-  const nav=[['shelf','书架'],['source','书源'],['mark','书签'],['updates','更新']]
+  const nav=[['shelf','书架'],['source','书源'],['mark','书签']]
   $('#nav').innerHTML=nav.map(([k,v])=>`<button ${tab===k?'aria-current="page"':''} data-act="${k}">${icon(k)}${v}</button>`).join('')
   const onShelf=tab==='shelf'
   const title=onShelf?'折页':nav.find(v=>v[0]===tab)[1]
-  const actions=onShelf?(searching?'':btn('search','search','搜索'))+btn('add','add','添加书籍','round'):
+  const actions=onShelf?(searching?'':btn('preferences','gear','设置')+btn('search','search','搜索'))+btn('add','add','添加书籍','round'):
     tab==='source'&&state.host?btn('logout','logout','清除登录'):''
   $('#app').innerHTML=`<header class="row"><h1>${onShelf?'<i class="logo" aria-hidden="true"></i>':''}${title}</h1>
     ${actions}</header><div id="view"></div>`
-  if(tab==='updates')return Update.open()
   if(tab==='mark') return marks(false)
   if(tab==='source') return source()
   const field=`<div class="input">${icon('search')}<input id="q" aria-label="搜索书架" type="search" placeholder="书名、作者、#标签" value="${esc(keyword)}">${btn('search','close','结束搜索')}</div>`
@@ -158,28 +157,50 @@ function render(){
     $('#q').focus()
   }
 }
-function updateView(current,connected,phase,detail,version,progress){
-  if(tab!=='updates')return
+function preferences(){
+  modal('设置',`
+    <button class="choice" role="switch" aria-checked="${state.autoUpdates!==false}" data-act="autoUpdates">
+      自动检查更新<span class="toggle"></span></button>
+    <button class="choice" data-act="about">关于折页${icon('next')}</button>`)
+}
+let update={phase:'idle'},autoPending=false
+function checkUpdates(automatic=false){
+  if(automatic && (state.autoUpdates===false || Date.now()-(state.checkedAt||0)<86400000))return
+  autoPending=automatic
+  state.checkedAt=Date.now()
+  save()
+  Update.check()
+}
+function about(){
+  modal('关于折页',`<div class="row version"><span>当前版本</span>v${esc(Update.version())}</div>
+    <div id="update-panel"></div>`)
+  renderUpdate()
+}
+function updateView(phase,detail,version,progress){
+  const prompt=autoPending && state.autoUpdates!==false && phase==='available'
+  if(phase!=='checking')autoPending=false
+  update={phase,detail,version,progress}
+  if($('#update-panel'))renderUpdate()
+  else if(prompt && tab==='shelf' && !searching && $('#shade').hidden && $('#reader').hidden && !document.hidden){
+    modal('发现新版本','<div id="update-panel"></div>')
+    renderUpdate()
+  }
+}
+function renderUpdate(){
+  const {phase,detail,version,progress}=update
   const [status,action,pic,label]={
-    idle:['检查更新','authorizeUpdate','user','授权 GitHub'],
+    idle:['','checkUpdate','updates','检查更新'],
     checking:['正在检查更新…'],
     latest:['已是最新版本','checkUpdate','updates','检查更新'],
-    available:['发现新版本','downloadUpdate','download','下载更新'],
+    available:[`折页 v${version}`,'downloadUpdate','download','下载更新'],
     loading:[progress===100?'正在校验…':`正在下载 ${progress}%`],
-    ready:['校验通过','installUpdate','updates','覆盖安装'],
-    error:connected?['','checkUpdate','updates','重试']:['','authorizeUpdate','user','重新授权']
+    ready:[`v${version} 校验通过`,'installUpdate','updates','覆盖安装'],
+    error:['','checkUpdate','updates','重试']
   }[phase]
-  const waiting=phase==='checking'||phase==='loading'
-  $('#view').innerHTML=`<div class="sources update-page">
-    <div class="update-brand"><div class="logo"></div><h2>折页</h2><span>当前版本 v${esc(current)}</span></div>
-    <section class="update-panel">
-      <div role="status">${icon(phase==='latest'||phase==='ready'?'check':phase==='error'?'web':'updates')}
-        <h2>${esc(detail||status)}</h2></div>
-      ${version?`<p>v${esc(version)}</p>`:''}
-      ${phase==='loading'?bar(progress):''}
-      ${action?`<button class="primary full" data-act="${action}">${icon(pic)}${label}</button>`:''}
-      ${connected&&!waiting?`<div class="row credentials"><button data-act="authorizeUpdate">${icon('user')}GitHub 授权</button>${btn('forgetUpdate','logout','清除 GitHub 授权')}</div>`:''}
-    </section></div>`
+  $('#update-panel').innerHTML=`
+    ${status||detail?`<div role="status">${esc(detail||status)}</div>`:''}
+    ${phase==='loading'?bar(progress):''}
+    ${action?`<button class="primary full" data-act="${action}">${icon(pic)}${label}</button>`:''}`
 }
 function source(){
   const targets=genres.slice(0,6).map(([name])=>genreButton(name,'findGenre')).join('')
@@ -237,13 +258,16 @@ document.addEventListener('click',e=>{
   const act=el.dataset.act,id=el.closest('[data-id]')?.dataset.id
   const b=books.find(x=>x.id===id)
   switch(act){
-    case 'shelf': case 'source': case 'mark': case 'updates':return switchTab(act)
-    case 'checkUpdate':return Update.open()
-    case 'authorizeUpdate':return Update.authorize()
+    case 'shelf': case 'source': case 'mark':return switchTab(act)
+    case 'preferences':return preferences()
+    case 'autoUpdates':
+      state.autoUpdates=state.autoUpdates===false
+      save();el.setAttribute('aria-checked',state.autoUpdates)
+      return
+    case 'about':return about()
+    case 'checkUpdate':return checkUpdates()
     case 'downloadUpdate':return Update.download()
     case 'installUpdate':return Update.install()
-    case 'forgetUpdate':return modal('清除本机 GitHub 授权？',`<button class="primary full" data-act="clearUpdate">${icon('logout')}确认清除</button>`)
-    case 'clearUpdate':dismiss();return Update.disconnect()
     case 'dismiss':return dismiss()
     case 'pick':dismiss();return Device.pick()
     case 'search':searching=!searching;keyword='';return render()
@@ -295,9 +319,11 @@ document.addEventListener('click',e=>{
   }
 })
 function back(){
+  if($('#update-panel') && $('#sheet .version'))return preferences()
   if(!$('#shade').hidden)return dismiss()
   if(!$('#reader').hidden)return closeBook()
   if(tab!=='shelf'||searching||category)return switchTab('shelf')
   Device.exit()
 }
 render()
+checkUpdates(true)

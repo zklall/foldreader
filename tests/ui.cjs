@@ -21,10 +21,14 @@ const assets=__dirname+'/../app/src/main/assets/'
   return r.fulfill({path:assets+path.slice(1)})
  })
  await page.addInitScript(()=>{window.Update={
-  open:()=>window.updateView('1.4.0',false,'idle','','',0),
-  authorize:()=>window.updateView('1.4.0',true,'available','','1.5.0',0),
-  download:()=>window.updateView('1.4.0',true,'loading','','1.5.0',47),
-  install:()=>window.installed=true,disconnect:()=>window.Update.open()
+  version:()=>'1.4.0',
+  check(){
+   window.checks=(window.checks||0)+1
+   window.updateView('checking','','',0)
+   window.updateView(window.latest||'latest','','1.5.0',0)
+  },
+  download:()=>window.updateView('loading','','1.5.0',47),
+  install:()=>window.installed=true
  }
  window.Device={
   books:()=>localStorage.fixture||'[]',source:(host,query)=>window.last=[host,query],
@@ -43,27 +47,40 @@ const assets=__dirname+'/../app/src/main/assets/'
  const evalPage=s=>page.evaluate(s)
  await page.goto('https://reader.invalid/index.html')
  await snap('shelf')
- await click('updates')
- await snap('updates')
- await click('authorizeUpdate')
+ assert.deepEqual(await page.locator('#nav button').allTextContents(),['书架','书源','书签'])
+ assert.equal(await evalPage('checks'),1)
+ await evalPage('checkUpdates(true)')
+ assert.equal(await evalPage('checks'),1)
+ await click('preferences')
+ await snap('preferences')
+ await click('autoUpdates')
+ await evalPage('state.checkedAt=0; checkUpdates(true)')
+ assert.equal(await evalPage('checks'),1)
+ await click('about')
+ await snap('updateLatest')
+ assert(!/GitHub|令牌|授权/.test(await page.locator('#sheet').innerText()))
+ await evalPage("window.latest='available'")
+ await click('checkUpdate')
  await page.setViewportSize({width:822,height:800})
  await snap('updateWide')
  await click('downloadUpdate')
- assert.equal(await page.locator('.update-panel .track i').evaluate(i=>i.style.width),'47%')
- await evalPage("updateView('1.4.0',true,'ready','','1.5.0',100)")
+ assert.equal(await page.locator('#update-panel .track i').evaluate(i=>i.style.width),'47%')
+ await evalPage("updateView('ready','','1.5.0',100)")
  await click('installUpdate')
  assert(await evalPage('installed'))
  await page.setViewportSize({width:320,height:680})
- await evalPage("updateView('1.4.0',true,'error','无法访问发布页，请检查 GitHub 授权','',0)")
+ await evalPage("updateView('error','暂时无法获取更新','',0)")
  await snap('updateError')
- await click('forgetUpdate');await click('clearUpdate')
- await page.waitForSelector('[data-act=authorizeUpdate]')
- await page.setViewportSize({width:390,height:810})
- await evalPage("updateView('1.4.0',true,'latest','','',0)")
- await snap('updateLatest')
  await evalPage('back()')
- await evalPage("updateView('1.4.0',true,'available','','1.5.0',0)")
- assert.equal(await page.locator('.update-panel').count(),0)
+ await click('autoUpdates')
+ await click('dismiss')
+ await page.setViewportSize({width:390,height:810})
+ await evalPage('state.checkedAt=0; checkUpdates(true)')
+ assert.equal(await page.locator('#sheet-title').innerText(),'发现新版本')
+ await snap('updates')
+ await click('dismiss')
+ await evalPage("updateView('ready','','1.5.0',100)")
+ assert.equal(await page.locator('#update-panel').count(),0)
  await click('add')
  await snap('add')
  await click('dismiss')

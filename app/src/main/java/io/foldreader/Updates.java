@@ -1,25 +1,23 @@
 package io.foldreader;
 
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.*;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
-import android.text.InputType;
-import android.view.View;
-import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
-import android.widget.EditText;
 import androidx.core.content.FileProvider;
 import org.json.JSONObject;
 import java.io.*;
+import java.security.KeyStore;
 import java.util.Arrays;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 final class Updates {
     private final MainActivity activity;
-    private final UpdateAccess access;
+    private static final ExecutorService NETWORK = Executors.newSingleThreadExecutor();
     private final Consumer<String> js;
     private final String current;
     private Releases.Asset asset;
@@ -31,10 +29,23 @@ final class Updates {
     Updates(MainActivity activity, Consumer<String> js) {
         this.activity = activity;
         this.js = js;
-        access = new UpdateAccess(activity);
+        NETWORK.execute(() -> removeLegacyAccess(activity.getApplicationContext()));
         try {
             current = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0).versionName;
         } catch (PackageManager.NameNotFoundException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    // Delete only the updater credentials left by v1.4.0. Never decrypt them.
+    private static void removeLegacyAccess(android.content.Context context) {
+        String alias = "foldreader-updates";
+        context.deleteSharedPreferences(alias);
+        try {
+            KeyStore keys = KeyStore.getInstance("AndroidKeyStore");
+            keys.load(null);
+            if (keys.containsAlias(alias)) keys.deleteEntry(alias);
+        } catch (java.security.GeneralSecurityException | IOException ignored) {
+            // A locked keystore can be retried on the next launch.
+        }
     }
 
     // Confine UI state to the main thread, including all requests from the local WebView.
@@ -49,78 +60,30 @@ final class Updates {
     private void show(String phase, String detail) {
         state = phase;
         message = detail;
-        js.accept("window.updateView?.(" + JSONObject.quote(current) + "," + access.configured()
-                + "," + JSONObject.quote(phase) + "," + JSONObject.quote(detail) + ","
+        js.accept("window.updateView?.(" + JSONObject.quote(phase) + "," + JSONObject.quote(detail) + ","
                 + JSONObject.quote(asset == null ? "" : asset.version) + "," + progress + ")");
     }
 
     private void failed(Exception e) {
         String m = e.getMessage();
         ui(() -> show("error", m != null && m.matches("^[一-龥].*") ? m :
-                e instanceof java.security.GeneralSecurityException ? "请重新授权 GitHub" : "更新失败，请检查网络后重试"));
+                "更新失败，请检查网络后重试"));
     }
 
-    @JavascriptInterface public void open() {
+    @JavascriptInterface public String version() { return current; }
+
+    @JavascriptInterface public void check() {
         ui(() -> {
-            if (busy() || ready != null) show(state, message);
-            else check(null);
-        });
-    }
-
-    private void check(String token) {
-        if (busy()) return;
-        asset = null;
-        ready = null;
-        progress = 0;
-        if (token == null && !access.configured()) { show("idle", ""); return; }
-        show("checking", "");
-        BaseActivity.IO.execute(() -> {
-            try {
-                Releases.Asset next = Releases.latest(token == null ? access.read() : token, current);
-                if (token != null) access.save(token);
-                ui(() -> { asset = next; show(next == null ? "latest" : "available", ""); });
-            } catch (Exception e) { failed(e); }
-        });
-    }
-
-    @JavascriptInterface public void authorize() {
-        ui(() -> {
-            if (busy()) return;
-            EditText field = new EditText(activity);
-            field.setHint("github_pat_…");
-            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-            field.setSaveEnabled(false);
-            AlertDialog dialog = new AlertDialog.Builder(activity).setTitle("GitHub 授权")
-                    .setMessage("仅选 " + Releases.REPO + "\nContents · Read-only")
-                    .setView(field).setNegativeButton("取消", null)
-                    .setNeutralButton("创建令牌", null).setPositiveButton("验证", null).create();
-            dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            dialog.show();
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+            if (busy() || ready != null) { show(state, message); return; }
+            asset = null;
+            progress = 0;
+            show("checking", "");
+            NETWORK.execute(() -> {
                 try {
-                    activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
-                            "https://github.com/settings/personal-access-tokens/new?name=FoldReader&contents=read")));
-                } catch (RuntimeException e) { activity.toast("未找到浏览器"); }
+                    Releases.Asset next = Releases.latest(current);
+                    ui(() -> { asset = next; show(next == null ? "latest" : "available", ""); });
+                } catch (Exception e) { failed(e); }
             });
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                String token = field.getText().toString().trim();
-                if (!token.matches("github_pat_[a-zA-Z0-9_]{20,255}")) {
-                    field.setError("请填写 GitHub 细粒度令牌");
-                    return;
-                }
-                field.setText("");
-                dialog.dismiss();
-                check(token);
-            });
-        });
-    }
-
-    @JavascriptInterface public void disconnect() {
-        ui(() -> {
-            if (busy()) return;
-            access.clear();
-            check(null);
         });
     }
 
@@ -130,7 +93,7 @@ final class Updates {
             Releases.Asset next = asset;
             progress = 0;
             show("loading", "");
-            BaseActivity.IO.execute(() -> {
+            NETWORK.execute(() -> {
                 File target = null;
                 try {
                     File dir = new File(activity.getCacheDir(), "updates");
@@ -138,7 +101,7 @@ final class Updates {
                     File[] old = dir.listFiles();
                     if (old != null) for (File f : old) f.delete();
                     target = File.createTempFile("FoldReader-", ".apk", dir);
-                    Releases.download(access.read(), next, target, p -> ui(() -> {
+                    Releases.download(next, target, p -> ui(() -> {
                         progress = p;
                         show("loading", "");
                     }));

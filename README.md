@@ -33,13 +33,12 @@
 
 ## 检查更新
 
-<img src="docs/updates.png" width="30%" alt="首次授权"> <img src="docs/updateLatest.png" width="30%" alt="检查更新">
+<img src="docs/preferences.png" width="30%" alt="设置"> <img src="docs/updateLatest.png" width="30%" alt="关于折页"> <img src="docs/updates.png" width="30%" alt="新版提示示例">
 
-第一次从 [GitHub Releases](https://github.com/zklall/foldreader/releases/latest) 的 Assets 下载 APK，直接覆盖安装。仓库为私有，浏览器需要先登录有权限的 GitHub 账号。请勿卸载旧版，以保留书架和阅读记录。
-
-1. 打开「更新 → 授权 GitHub → 创建令牌」。在 GitHub 的 **Only select repositories** 中只选 `zklall/foldreader`，仓库权限 **Contents** 选择 **Read-only**。把新建的细粒度令牌粘贴到手机上的原生授权框并点「验证」。无需提供 GitHub 密码或向他人发送令牌。
-2. 以后打开「更新」会查询最新正式发布。点「下载更新」，校验通过后点「覆盖安装」。首次按系统提示允许折页安装应用，返回并在系统安装界面确认。若系统清理缓存或应用进程已退出，请重新下载。
-3. 令牌通过 Android Keystore 加密保存在本机，仅向 GitHub API 发送。点授权旁的退出图标清除本机授权。要撤销令牌，请到 GitHub 设置删除。授权过期可重新创建。书源登录与更新授权互相独立。
+- 书架右上角的齿轮打开「设置」。在「关于折页」里查看当前版本、检查更新。
+- 默认在启动时自动检查，每 24 小时最多一次，可在设置中关闭。发现新版时仅在空闲的书架上提示，阅读时不弹窗。
+- 点击「下载更新」，校验通过后选择「覆盖安装」，在安卓系统中确认。首次安装可能需要允许折页安装应用。
+- 更新使用 [GitHub Releases](https://github.com/zklall/foldreader/releases/latest) 的公开接口，依赖仓库公开访问。升级后会清除 v1.4.0 留在本机的更新凭据，不影响书源登录。旧版可从发布页下载安装包直接覆盖安装。
 
 更新只接受 GitHub Release 的 `v主版本.次版本.修订号` 正式版及对应的 `FoldReader-版本号.apk` 附件。验证附件大小、GitHub 提供的 SHA-256、包名、签名、版本名和递增版本代码后才会交给系统安装器。
 

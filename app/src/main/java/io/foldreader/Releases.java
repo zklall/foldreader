@@ -10,7 +10,7 @@ import java.util.function.IntConsumer;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 final class Releases {
-    static final String REPO = "zklall/foldreader";
+    private static final String REPO = "zklall/foldreader";
     private static final String API = "https://api.github.com/repos/" + REPO + "/releases/";
     private static final long LIMIT = 100L * 1024 * 1024;
 
@@ -62,7 +62,7 @@ final class Releases {
                 || host.equals("objects.githubusercontent.com"));
     }
 
-    private static HttpURLConnection open(String path, String token, boolean binary) throws Exception {
+    private static HttpURLConnection open(String path, boolean binary) throws Exception {
         URL url = new URL(API + path);
         for (int hop = 0; hop <= 4 && trusted(url); hop++) {
             HttpURLConnection c = (HttpURLConnection) url.openConnection();
@@ -72,14 +72,13 @@ final class Releases {
             c.setReadTimeout(30000);
             c.setRequestProperty("User-Agent", "FoldReader-Android");
             c.setRequestProperty("Accept", binary ? "application/octet-stream" : "application/vnd.github+json");
-            if (hop == 0) c.setRequestProperty("Authorization", "Bearer " + token);
             try {
                 int status = c.getResponseCode();
                 if (status == 200) return c;
                 if (status == 429 || "0".equals(c.getHeaderField("X-RateLimit-Remaining")))
                     throw new IOException("请求过多，请稍后再试");
                 if (status == 401 || status == 403 || status == 404)
-                    throw new IOException("无法访问发布页，请检查 GitHub 授权");
+                    throw new IOException("暂时无法获取更新");
                 if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308)
                     throw new IOException("获取更新失败（" + status + "）");
                 url = new URL(url, c.getHeaderField("Location"));
@@ -92,8 +91,8 @@ final class Releases {
         throw new IOException("下载地址异常");
     }
 
-    static Asset latest(String token, String current) throws Exception {
-        HttpURLConnection c = open("latest", token, false);
+    static Asset latest(String current) throws Exception {
+        HttpURLConnection c = open("latest", false);
         try (InputStream in = c.getInputStream(); ByteArrayOutputStream data = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
             for (int n; (n = in.read(buffer)) != -1;) {
@@ -104,8 +103,8 @@ final class Releases {
         } finally { c.disconnect(); }
     }
 
-    static void download(String token, Asset asset, File target, IntConsumer progress) throws Exception {
-        HttpURLConnection c = open("assets/" + asset.id, token, true);
+    static void download(Asset asset, File target, IntConsumer progress) throws Exception {
+        HttpURLConnection c = open("assets/" + asset.id, true);
         try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(target)) {
             copyVerified(in, out, asset, progress);
         } finally { c.disconnect(); }
