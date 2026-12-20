@@ -1,3 +1,5 @@
-z-lib.sk
-z-lib.fm
-z-lib.ps
+z-library.gy
+z-library.qa
+z-library.sk
+z-lib.gd
+z-library.website
