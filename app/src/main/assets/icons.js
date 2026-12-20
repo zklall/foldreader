@@ -1,6 +1,7 @@
 'use strict'
 // Shared 24-unit grid. Every icon-only control gets its name from the button.
 const paths={
+  updates:'M20.6 9A9 9 0 0 0 4 7L3 9m0-5v5h5M3.4 15A9 9 0 0 0 20 17l1-2m0 5v-5h-5M12 16V8m-3 3 3-3 3 3',
   shelf:'M3 4h4v16H3ZM10 4v16M14 5l4-1 4 15-4 1zM3 8h4m-4 8h4',
   source:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M16 8l-2.5 5.5L8 16l2.5-5.5Z',
   mark:'M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z',

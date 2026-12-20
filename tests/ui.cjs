@@ -20,7 +20,13 @@ const assets=__dirname+'/../app/src/main/assets/'
   if(path.includes('part0'))return r.fulfill({body:'一二三四五六七八九十'.repeat(1450)})
   return r.fulfill({path:assets+path.slice(1)})
  })
- await page.addInitScript(()=>{window.Device={
+ await page.addInitScript(()=>{window.Update={
+  open:()=>window.updateView('1.4.0',false,'idle','','',0),
+  authorize:()=>window.updateView('1.4.0',true,'available','','1.5.0',0),
+  download:()=>window.updateView('1.4.0',true,'loading','','1.5.0',47),
+  install:()=>window.installed=true,disconnect:()=>window.Update.open()
+ }
+ window.Device={
   books:()=>localStorage.fixture||'[]',source:(host,query)=>window.last=[host,query],
   pick(){},clearSession(){},remove(){},exit(){}
  }})
@@ -37,6 +43,27 @@ const assets=__dirname+'/../app/src/main/assets/'
  const evalPage=s=>page.evaluate(s)
  await page.goto('https://reader.invalid/index.html')
  await snap('shelf')
+ await click('updates')
+ await snap('updates')
+ await click('authorizeUpdate')
+ await page.setViewportSize({width:822,height:800})
+ await snap('updateWide')
+ await click('downloadUpdate')
+ assert.equal(await page.locator('.update-panel .track i').evaluate(i=>i.style.width),'47%')
+ await evalPage("updateView('1.4.0',true,'ready','','1.5.0',100)")
+ await click('installUpdate')
+ assert(await evalPage('installed'))
+ await page.setViewportSize({width:320,height:680})
+ await evalPage("updateView('1.4.0',true,'error','无法访问发布页，请检查 GitHub 授权','',0)")
+ await snap('updateError')
+ await click('forgetUpdate');await click('clearUpdate')
+ await page.waitForSelector('[data-act=authorizeUpdate]')
+ await page.setViewportSize({width:390,height:810})
+ await evalPage("updateView('1.4.0',true,'latest','','',0)")
+ await snap('updateLatest')
+ await evalPage('back()')
+ await evalPage("updateView('1.4.0',true,'available','','1.5.0',0)")
+ assert.equal(await page.locator('.update-panel').count(),0)
  await click('add')
  await snap('add')
  await click('dismiss')

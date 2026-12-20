@@ -20,6 +20,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 public final class MainActivity extends BaseActivity {
     private static final String HOST = "reader.invalid";
     private WebView library;
+    private Updates updates;
     private WindowInfoTrackerCallbackAdapter tracker;
     private String hinge = "null";
     private final Consumer<WindowLayoutInfo> onLayout = info -> {
@@ -49,6 +50,8 @@ public final class MainActivity extends BaseActivity {
         settings.setAllowContentAccess(false);
         settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
+        updates = new Updates(this, this::js);
+        library.addJavascriptInterface(updates, "Update");
         library.addJavascriptInterface(new Bridge(), "Device");
         library.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
@@ -174,6 +177,10 @@ public final class MainActivity extends BaseActivity {
         });
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        updates.onResume();
+    }
     @Override protected void onStart() {
         super.onStart();
         tracker.addWindowLayoutInfoListener(this, this::runOnUiThread, onLayout);
