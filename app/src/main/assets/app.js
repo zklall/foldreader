@@ -316,7 +316,7 @@ document.addEventListener('click',e=>{
     case 'online':keyword=keyword.trim().replace(/^#/,'')||category;tab='source';return render()
     case 'login':return connect('',true)
     case 'sourceHome':return connect('')
-    case 'logout':return modal('清除登录？',`<button class="primary full" data-act="clear">${icon('logout')}确认清除</button>`)
+    case 'logout':return modal('清除登录和已保存的密码？',`<button class="primary full" data-act="clear">${icon('logout')}确认清除</button>`)
     case 'clear':dismiss();Device.clearSession();delete state.sourceOpened;save();return render()
     case 'add':return modal('添加书籍',`<div class="duo"><button data-act="pick">${icon('file')}本地导入</button>
       <button data-act="source">${icon('download')}书源下载</button></div>`)

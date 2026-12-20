@@ -1,0 +1,3 @@
+z-lib.sk
+z-lib.fm
+z-lib.ps

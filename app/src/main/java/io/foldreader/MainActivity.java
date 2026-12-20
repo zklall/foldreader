@@ -137,6 +137,7 @@ public final class MainActivity extends BaseActivity {
                     .putExtra("query",query).putExtra("login",login), 2));
         }
         @JavascriptInterface public void clearSession() {
+            IO.execute(() -> new SourceAccount(getApplicationContext()).clear());
             runOnUiThread(() -> {
                 WebStorage.getInstance().getOrigins(origins -> {
                     for (Object origin : origins.keySet()) {

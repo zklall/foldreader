@@ -26,6 +26,17 @@ public final class SourceActivity extends BaseActivity {
     private TextView domain;
     private ProgressBar progress;
     private boolean loadingBook;
+    private SourceSignIn signIn;
+
+    private static final java.util.concurrent.ExecutorService DIRECTORY_IO =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private android.content.SharedPreferences prefs;
+    private FrameLayout viewer;
+    private SourceLinks routes;
+    private boolean refreshing, waiting, opening;
+    private String query;
+    private boolean login;
+    private final Runnable timeout = () -> { if (opening) failed(web); };
 
     private ImageButton action(int drawable, String label, View.OnClickListener listener) {
         ImageButton button = new ImageButton(this);
@@ -49,8 +60,7 @@ public final class SourceActivity extends BaseActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        String entry = SourceLinks.start(getIntent().getStringExtra("query"),
-                getIntent().getBooleanExtra("login", false));
+        prefs = getSharedPreferences("source-directory", MODE_PRIVATE);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         LinearLayout bar = new LinearLayout(this);
@@ -63,51 +73,206 @@ public final class SourceActivity extends BaseActivity {
         domain.setTextSize(14);
         domain.setMaxLines(2);
         bar.addView(domain,new LinearLayout.LayoutParams(0,-1,1));
-        bar.addView(action(R.drawable.refresh, "刷新", v -> web.reload()), dp(48),-1);
-        bar.addView(action(R.drawable.home, "首页", v -> web.loadUrl(SourceLinks.HOME)), dp(48),-1);
+        bar.addView(action(R.drawable.refresh, "刷新", v -> {
+            if (loadingBook) return;
+            if (opening || web == null) begin(query, login);
+            else web.reload();
+        }), dp(48),-1);
+        bar.addView(action(R.drawable.home, "首页", v -> begin("", false)), dp(48),-1);
         root.addView(bar,-1,dp(54));
         progress = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
         root.addView(progress,-1,dp(3));
-        web = new WebView(this);
-        root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+        viewer = new FrameLayout(this);
+        root.addView(viewer,new LinearLayout.LayoutParams(-1,0,1));
         display(root);
-        WebSettings settings = web.getSettings();
+        begin(getIntent().getStringExtra("query"), getIntent().getBooleanExtra("login", false));
+    }
+
+    private List<String> cached() {
+        return SourceDirectory.cached(System.currentTimeMillis(), prefs.getLong("saved", 0),
+                prefs.getString("sites", ""));
+    }
+
+    private void refreshDirectory(boolean exhausted) {
+        long now = System.currentTimeMillis();
+        if (refreshing || !SourceDirectory.due(now, prefs.getLong("saved", 0),
+                prefs.getLong("attempt", 0), exhausted)) return;
+        refreshing = true;
+        prefs.edit().putLong("attempt", now).apply();
+        DIRECTORY_IO.execute(() -> {
+            List<String> names = SourceDirectory.fetch();
+            if (!names.isEmpty()) {
+                prefs.edit().putLong("saved", System.currentTimeMillis())
+                        .putString("sites", String.join("\n", names)).apply();
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                refreshing = false;
+                routes.include(names);
+                if (waiting) advance();
+            });
+        });
+    }
+
+    private void begin(String query, boolean login) {
+        if (loadingBook) return;
+        this.query = query;
+        this.login = login;
+        routes = new SourceLinks(query, login, prefs.getString("last", ""), cached());
+        refreshDirectory(false);
+        advance();
+    }
+
+    private void disposeWeb() {
+        viewer.removeCallbacks(timeout);
+        opening = false;
+        if (signIn != null) signIn.close();
+        WebView previous = web;
+        web = null;
+        viewer.removeAllViews();
+        if (previous != null) {
+            previous.stopLoading();
+            previous.destroy();
+        }
+    }
+
+    private void advance() {
+        waiting = false;
+        disposeWeb();
+        String entry = routes.next();
+        if (entry == null) {
+            refreshDirectory(true);
+            if (refreshing) {
+                waiting = true;
+                domain.setText("正在检查书源…");
+                progress.setIndeterminate(true);
+                return;
+            }
+            entry = routes.fallback();
+        }
+        progress.setIndeterminate(false);
+        progress.setProgress(0);
+        if (entry == null) {
+            domain.setText("书源暂不可用");
+            Button retry = new Button(this);
+            retry.setText("重新连接");
+            retry.setOnClickListener(v -> begin(query, login));
+            viewer.addView(retry, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+            return;
+        }
+        opening = true;
+        domain.setText(SourceLinks.host(entry));
+        web = new WebView(this);
+        web.setVisibility(View.INVISIBLE);
+        viewer.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        viewer.postDelayed(timeout, 12000);
+        signIn = new SourceSignIn(this, web, login);
+        configure(web);
+        web.loadUrl(entry);
+    }
+
+    // Always change WebViews outside Chromium callbacks. Events from earlier attempts are stale.
+    private void failed(WebView view) {
+        if (view != web || !opening) return;
+        opening = false;
+        viewer.removeCallbacks(timeout);
+        viewer.post(() -> {
+            if (web == view && !isFinishing() && !isDestroyed()) advance();
+        });
+    }
+
+    private void reveal(WebView view, String site) {
+        if (view != web || !opening) return;
+        opening = false;
+        viewer.removeCallbacks(timeout);
+        view.setVisibility(View.VISIBLE);
+        if (!site.isEmpty()) prefs.edit().putString("last", site).apply();
+    }
+
+    private void configure(WebView browser) {
+        WebSettings settings = browser.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
-        web.setWebViewClient(new WebViewClient() {
+        CookieManager.getInstance().setAcceptThirdPartyCookies(browser,false);
+        browser.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest r) {
-                return !secure(r.getUrl().toString());
+                if (view != web) return true;
+                String url = r.getUrl().toString();
+                if (!r.isForMainFrame()) return !secure(url);
+                if (!routes.site(url).isEmpty()) return false;
+                if (opening) failed(view);
+                else toast("已阻止跳转到未验证的站点");
+                return true;
             }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                domain.setText(Uri.parse(url).getHost());
+                if (view != web) return;
+                if (routes.site(url).isEmpty()) {
+                    view.stopLoading();
+                    if (opening) failed(view);
+                    else toast("已阻止跳转到未验证的站点");
+                    return;
+                }
+                domain.setText(SourceLinks.host(url));
             }
             @Override public void onPageFinished(WebView view, String url) {
+                if (view != web || url == null || !url.equals(view.getUrl())) return;
                 CookieManager.getInstance().flush();
+                if (!opening) {
+                    if (view.isShown() && !routes.site(url).isEmpty()) signIn.inspect(url);
+                    return;
+                }
+                String site = routes.site(url);
+                if (site.isEmpty()) { failed(view); return; }
+                // Never inspect inputs, cookies or book text. A parked domain can also return HTTP 200.
+                view.evaluateJavascript("(()=>{const t=document.title;"
+                        + "if(/checking your browser|just a moment|security verification|安全验证/i.test(t))return 2;"
+                        + "if(/domain for sale|domain expired|domain seized|access denied/i.test(t))return 0;"
+                        + "return /z[- ]?library/i.test(t)||document.querySelector('z-bookcard,z-search,"
+                        + "form[action=\"/login\"] input[type=password],"
+                        + "meta[property=\"og:site_name\"][content=\"Z-Library\"]')?1:0})()", result -> {
+                    if (view != web || !opening || !url.equals(view.getUrl())) return;
+                    if ("1".equals(result)) {
+                        reveal(view, site);
+                        signIn.inspect(url);
+                    }
+                    else if ("2".equals(result)) reveal(view, "");
+                    else failed(view);
+                });
             }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                if (r.isForMainFrame()) toast("无法连接书源，请稍后重试");
+                if (v != web || !r.isForMainFrame()) return;
+                if (opening) failed(v);
+                else toast("无法连接书源，请稍后重试");
+            }
+            @Override public void onReceivedSslError(WebView v, SslErrorHandler handler,
+                    android.net.http.SslError error) {
+                handler.cancel();
+                if (v == web && opening && java.util.Objects.equals(error.getUrl(), v.getUrl())) failed(v);
             }
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse response) {
-                if (!r.isForMainFrame()) return;
+                if (v != web || !r.isForMainFrame()) return;
+                signIn.close();
+                if (!opening) return;
                 int code = response.getStatusCode();
-                if ((code == 404 || code == 410) && !SourceLinks.HOME.equals(entry)
-                        && entry.equals(r.getUrl().toString()) && !usedFallback) {
-                    usedFallback = true;
-                    v.loadUrl(SourceLinks.HOME);
+                if (!SourceLinks.retryStatus(code)) {
+                    // Authentication, permission and rate-limit responses belong to this site.
+                    reveal(v, "");
+                    return;
                 }
+                if (code == 404 || code == 410) routes.missingRoute(r.getUrl().toString());
+                failed(v);
             }
-            private boolean usedFallback;
         });
-        web.setWebChromeClient(new WebChromeClient() {
+        browser.setWebChromeClient(new WebChromeClient() {
             @Override public void onProgressChanged(WebView v, int value) {
-                if (!loadingBook) progress.setProgress(value == 100 ? 0 : value);
+                if (v == web && !loadingBook) progress.setProgress(value == 100 ? 0 : value);
             }
         });
-        web.setDownloadListener((url, ua, disposition, mime, length) -> {
+        browser.setDownloadListener((url, ua, disposition, mime, length) -> {
+            if (browser != web || opening) return;
             if (!secure(url)) { toast("仅支持 HTTPS 直链，可用浏览器下载后导入"); return; }
             if (loadingBook) { toast("正在下载，请稍候"); return; }
             String name = URLUtil.guessFileName(url,disposition,mime);
@@ -119,14 +284,13 @@ public final class SourceActivity extends BaseActivity {
                 Matcher match = Pattern.compile("/(?:dl|download)/(\\d{1,20})(?:/|$)").matcher(Uri.parse(url).getPath());
                 String id = match.find() ? match.group(1) : "";
                 web.evaluateJavascript("(" + script + ")(" + JSONObject.quote(id) + ")", result -> {
-                    if (!isFinishing() && !isDestroyed())
+                    if (browser == web && !isFinishing() && !isDestroyed())
                         confirmDownload(url,ua,name,ref,parseMetadata(result));
                 });
             } catch (IOException e) {
                 confirmDownload(url,ua,name,ref,new Metadata());
             }
         });
-        web.loadUrl(entry);
     }
 
     static List<String> parseSubjects(String result) {
@@ -216,13 +380,13 @@ public final class SourceActivity extends BaseActivity {
             runOnUiThread(() -> {
                 loadingBook = false;
                 progress.setIndeterminate(false);
-                if (!isDestroyed() && web.getUrl() != null) domain.setText(Uri.parse(web.getUrl()).getHost());
+                if (!isDestroyed() && web != null && web.getUrl() != null) domain.setText(Uri.parse(web.getUrl()).getHost());
             });
         }
     }
 
     @Override public void onBackPressed() {
-        if (web.canGoBack()) web.goBack(); else finish();
+        if (web != null && !opening && web.canGoBack()) web.goBack(); else finish();
     }
-    @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { disposeWeb(); super.onDestroy(); }
 }
