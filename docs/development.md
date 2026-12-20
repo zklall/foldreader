@@ -56,4 +56,4 @@ CHROME=/usr/bin/chromium node tests/signin.cjs
 
 `./gradlew assembleRelease` 生成未签名的 APK。使用 Android Studio 或 `apksigner` 签名，签名密钥与口令应保存在仓库外。升级包必须沿用包名与签名，并递增 `versionCode`。
 
-[版本检查](../app/src/main/java/io/foldreader/Releases.java)匿名读取 GitHub 最新正式版，要求仓库支持公开访问。标签格式为 `vX.Y.Z`，附件名为 `FoldReader-X.Y.Z.apk`。下载时校验文件大小和 GitHub 提供的 SHA-256。[安装流程](../app/src/main/java/io/foldreader/Updates.java)核对包名、版本名、版本代码和签名后，再调用系统安装器。
+[版本检查](../app/src/main/java/io/foldreader/Releases.java)通过公开的 `/releases/latest` 跳转获取最新正式版，标签格式为 `vX.Y.Z`。发布前使用 `sha256sum FoldReader-X.Y.Z.apk > FoldReader-X.Y.Z.apk.sha256` 生成校验文件，将两个附件一起上传。客户端下载时限制文件大小并校验 SHA-256。[安装流程](../app/src/main/java/io/foldreader/Updates.java)核对包名、版本名、版本代码和签名后，再调用系统安装器。

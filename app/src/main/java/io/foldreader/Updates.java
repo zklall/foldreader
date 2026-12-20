@@ -24,6 +24,9 @@ final class Updates {
     private String state = "idle", message = "";
     private int progress;
     private File ready;
+    private long readySize, cacheUntil;
+    // Accessed only on the main thread, including after an Activity recreation.
+    private static long retryAt;
     private boolean awaitingPermission;
 
     Updates(MainActivity activity, Consumer<String> js) {
@@ -66,22 +69,41 @@ final class Updates {
 
     private void failed(Exception e) {
         String m = e.getMessage();
-        ui(() -> show("error", m != null && m.matches("^[一-龥].*") ? m :
-                "更新失败，请检查网络后重试"));
+        ui(() -> {
+            if (e instanceof Releases.RateLimited) {
+                retryAt = ((Releases.RateLimited) e).retryAt;
+                if (limited()) return;
+            }
+            show("error", m != null && m.matches("^[一-龥].*") ? m : "更新失败，请检查网络后重试");
+        });
+    }
+
+    private boolean limited() {
+        long wait = retryAt - System.currentTimeMillis();
+        if (wait <= 0) return false;
+        String delay = wait < 60000 ? (wait + 999) / 1000 + " 秒" : (wait + 59999) / 60000 + " 分钟";
+        show("error", "GitHub 暂时限流，请在 " + delay + "后重试");
+        return true;
     }
 
     @JavascriptInterface public String version() { return current; }
 
     @JavascriptInterface public void check() {
         ui(() -> {
-            if (busy() || ready != null) { show(state, message); return; }
+            if (busy() || ready != null || ((state.equals("latest") || state.equals("available"))
+                    && android.os.SystemClock.elapsedRealtime() < cacheUntil)) { show(state, message); return; }
+            if (limited()) return;
             asset = null;
             progress = 0;
             show("checking", "");
             NETWORK.execute(() -> {
                 try {
                     Releases.Asset next = Releases.latest(current);
-                    ui(() -> { asset = next; show(next == null ? "latest" : "available", ""); });
+                    ui(() -> {
+                        asset = next;
+                        cacheUntil = android.os.SystemClock.elapsedRealtime() + 60000;
+                        show(next == null ? "latest" : "available", "");
+                    });
                 } catch (Exception e) { failed(e); }
             });
         });
@@ -89,7 +111,7 @@ final class Updates {
 
     @JavascriptInterface public void download() {
         ui(() -> {
-            if (asset == null || busy() || ready != null) return;
+            if (asset == null || busy() || ready != null || limited()) return;
             Releases.Asset next = asset;
             progress = 0;
             show("loading", "");
@@ -101,13 +123,13 @@ final class Updates {
                     File[] old = dir.listFiles();
                     if (old != null) for (File f : old) f.delete();
                     target = File.createTempFile("FoldReader-", ".apk", dir);
-                    Releases.download(next, target, p -> ui(() -> {
+                    long size = Releases.download(next, target, p -> ui(() -> {
                         progress = p;
                         show("loading", "");
                     }));
                     verifyPackage(target, next.version);
                     File apk = target;
-                    ui(() -> { ready = apk; show("ready", ""); });
+                    ui(() -> { ready = apk; readySize = size; show("ready", ""); });
                 } catch (Exception e) {
                     if (target != null) target.delete();
                     failed(e);
@@ -136,7 +158,7 @@ final class Updates {
 
     private void launchInstaller(boolean returning) {
         if (ready == null) return;
-        if (!ready.isFile() || ready.length() != asset.size) {
+        if (!ready.isFile() || ready.length() != readySize) {
             ready = null;
             show("error", "安装包已清理，请重新下载");
             return;
