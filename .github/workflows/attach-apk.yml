@@ -1,0 +1,24 @@
+name: Attach signed APK
+on:
+  push:
+    branches: ['publish/v1.7.0']
+    paths: ['.github/workflows/attach-apk.yml']
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify and attach FoldReader 1.7.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          file=FoldReader-1.7.0.apk
+          gh api "repos/$GH_REPO/git/blobs/a05f48861e73ce8fd9c20d18e6944b64a9a03911" --jq .content | base64 --decode > "$file"
+          echo "f77319432c14fe37a2189fd264f75c64ad312f0d3bd5614f1c0fd0a9d6794faa  $file" > "$file.sha256"
+          sha256sum -c "$file.sha256"
+          gh release upload v1.7.0 "$file" "$file.sha256"
