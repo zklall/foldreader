@@ -212,6 +212,7 @@ details[open] .next{transform:rotate(90deg)}
 #reader .top,#reader .controls{--spot:var(--seal)}
 #reader.reflow,#reader.reflow #viewport{touch-action:none}
 #viewport{overflow:hidden;flex:1;min-height:0;margin:var(--edge) var(--side);touch-action:pan-y pinch-zoom}
+#reader.reflow #viewport{overflow:clip;overflow-clip-margin:2px}
 #flow{width:100%;height:100%;columns:1;column-fill:auto;column-gap:var(--gap);font:var(--font)/var(--leading) var(--serif);text-align:justify;overflow-wrap:anywhere}
 .spread #flow{columns:2;column-rule:1px solid #8e907a33}
 #flow section+section{break-before:column}

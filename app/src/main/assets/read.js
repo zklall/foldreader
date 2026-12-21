@@ -1,6 +1,7 @@
 'use strict'
 const reader=$('#reader')
 let bookNotes,current,position,hinge=null,canSpread=false,spread=1,group,turns=[],page=0,request=0,loaded=false
+let columnOffsets=[]
 const isPdf=()=>current.format==='PDF'
 const reversed=()=>info(current).order==='rtl'
 const paired=index=>index-index%spread
@@ -147,12 +148,10 @@ function bindSpacing(){
     input.oninput=()=>{
       output.textContent=input.value
       state[input.dataset.space]=input.valueAsNumber
-      size()
+      if(loaded&&!isPdf())resizeReader()
+      else size()
     }
-    input.onchange=()=>{
-      save()
-      if(loaded&&!isPdf())paginate(position)
-    }
+    input.onchange=()=>save()
   }
 }
 function size(){
@@ -263,14 +262,26 @@ async function load(pos,fromEnd=false){
 function paginate(pos){
   const flow=$('#flow')
   flow.style.transform=''
-  const stride=(flow.clientWidth+parseFloat(reader.style.getPropertyValue('--gap')))/spread
   const box=flow.getBoundingClientRect()
   const range=document.createRange()
   // Reverse the column progression only. The text inside each page stays horizontal.
   const rtl=reversed()
+  const distance=rect=>rtl?box.right-rect.right:rect.left-box.left
+  // Each section starts a new column. Use its actual fragments for both indexing
+  // and translation: clientWidth rounds away fractions that accumulate on every turn.
+  columnOffsets=[]
+  for(const section of flow.querySelectorAll('section')){
+    for(const rect of section.getClientRects())columnOffsets.push(distance(rect))
+  }
   const column=rect=>{
-    const distance=rtl?box.right-rect.right:rect.left-box.left
-    return Math.max(0,Math.floor((distance+1)/stride))
+    const x=distance(rect)+1
+    let lo=0,hi=columnOffsets.length
+    while(lo+1<hi){
+      const mid=(lo+hi)>>1
+      if(columnOffsets[mid]<=x)lo=mid
+      else hi=mid
+    }
+    return lo
   }
   turns=[group.start]
   for(const p of flow.querySelectorAll('p')){
@@ -322,8 +333,7 @@ function display(pos){
     }
     percentRead=Math.floor(end/current.pages*100)
   }else{
-    const stride=(flow.clientWidth+parseFloat(reader.style.getPropertyValue('--gap')))/spread
-    flow.style.transform=`translateX(${(reversed()?1:-1)*page*stride}px)`
+    flow.style.transform=`translateX(${(reversed()?1:-1)*(columnOffsets[page]??0)}px)`
     end=turns[page+spread]??(group.start+group.size)
     percentRead=Math.floor(end/current.length*100)
   }
