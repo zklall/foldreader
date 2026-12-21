@@ -237,9 +237,11 @@ function source(){
       <div class="row heading"><h2>按分类找书</h2>${btn('allGenres','grid','所有分类')}</div>
       <div class="tiles">${targets}</div>
     </section></div>`
+  catalog.mount()
   $('#remote').onsubmit=e=>{e.preventDefault();connect($('#query').value)}
 }
 function connect(q,login=false){
+  if(catalog.busy())return
   keyword=q.trim()
   if(!login && !keyword)return
   if(!state.sourceOpened){
@@ -316,7 +318,7 @@ document.addEventListener('click',e=>{
     case 'online':keyword=keyword.trim().replace(/^#/,'')||category;tab='source';return render()
     case 'login':return connect('',true)
     case 'logout':return modal('清除登录和已保存的密码？',`<button class="primary full" data-act="clear">${icon('logout')}确认清除</button>`)
-    case 'clear':dismiss();Device.clearSession();delete state.sourceOpened;save();return render()
+    case 'clear':dismiss();catalog.reset();Device.clearSession();delete state.sourceOpened;save();return render()
     case 'add':return modal('添加书籍',`<div class="duo"><button data-act="pick">${icon('file')}本地导入</button>
       <button data-act="source">${icon('download')}书源下载</button></div>`)
     case 'edit':return edit(b)

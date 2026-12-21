@@ -203,7 +203,47 @@ final class SourceApi {
         return importer.read(in, book.title + "." + book.format, mime, book.tags);
     }
 
-    String download(Session session, Book book, Importer importer) throws Exception {
+    interface Progress {
+        void report(long bytes, long total, boolean complete);
+    }
+
+    // Count the same stream the importer consumes. A short response must not become a partial TXT.
+    static InputStream track(InputStream input, long total, Progress progress) {
+        progress.report(0,total,false);
+        return new FilterInputStream(input) {
+            private long received, lastReport;
+            private boolean finished;
+
+            private void count(int n) throws IOException {
+                if (finished || n == 0) return;
+                if (n < 0) {
+                    if (total > 0 && received != total) throw new IOException("下载不完整，请重试");
+                    finished = true;
+                    progress.report(received,total,true);
+                    return;
+                }
+                received += n;
+                long now = System.nanoTime();
+                // Limit callbacks across the WebView bridge on fast connections.
+                if (received == n || now - lastReport >= 160_000_000L) {
+                    lastReport = now;
+                    progress.report(received,total,false);
+                }
+            }
+            @Override public int read() throws IOException {
+                int value = in.read();
+                count(value < 0 ? -1 : 1);
+                return value;
+            }
+            @Override public int read(byte[] b, int off, int len) throws IOException {
+                int n = in.read(b,off,len);
+                count(n);
+                return n;
+            }
+        };
+    }
+
+    String download(Session session, Book book, Importer importer, Progress progress) throws Exception {
         String link = file(session,book);
         for (int i=0; i<5; i++) {
             String host = SourceLinks.host(link);
@@ -230,7 +270,9 @@ final class SourceApi {
                 }
                 if (code != 200) throw new IOException("下载失败（" + code + "）");
                 try (InputStream in = c.getInputStream()) {
-                    return importBody(in,c.getContentType(),book,importer);
+                    // Transparent decompression can make the wire length differ from the book size.
+                    long total = c.getContentEncoding() == null ? c.getContentLengthLong() : -1;
+                    return importBody(track(in,total,progress),c.getContentType(),book,importer);
                 }
             } finally { c.disconnect(); }
         }

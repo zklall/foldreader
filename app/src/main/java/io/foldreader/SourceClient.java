@@ -169,6 +169,11 @@ final class SourceClient {
         return new SourceApi.Session(saved.getString(2),saved.getString(3),saved.getString(4));
     }
 
+    private void progress(int job, int ticket, int index, String phase, long bytes, long total) {
+        if (generation == job)
+            js.accept("catalog.progress("+ticket+","+index+","+JSONObject.quote(phase)+","+bytes+","+total+")");
+    }
+
     void search(String query) {
         if (busy) return;
         if (!signedIn()) { login(query); return; }
@@ -186,11 +191,14 @@ final class SourceClient {
                 } catch (SourceApi.Unavailable | SourceApi.Rejected | java.net.UnknownHostException
                          | java.net.SocketTimeoutException | java.net.ConnectException e) {
                     if (saved == null || job != generation) throw e;
+                    if (!(e instanceof SourceApi.Rejected)) progress(job,job,-1,"switch",0,0);
                     String host = e instanceof SourceApi.Rejected ? session.host : api.available(session.host);
                     if (job != generation) return;
+                    progress(job,job,-1,"login",0,0);
                     session = api.login(host,saved.getString(0),saved.getString(1));
                     if (job != generation) return;
                     account.save(saved.getString(0),saved.getString(1),session);
+                    progress(job,job,-1,"search",0,0);
                     books = api.search(session,query);
                 }
                 Batch result = new Batch(job,books);
@@ -200,14 +208,14 @@ final class SourceClient {
                     batch = result;
                     js.accept("catalog.results("+job+","+rows+")");
                 });
-            } catch (Exception e) { failure(job,e); }
+            } catch (Exception e) { failure(job,job,e); }
         });
     }
 
-    private void failure(int job, Exception e) {
+    private void failure(int job, int ticket, Exception e) {
         if (e instanceof SourceApi.Rejected && job == generation) { temporary = null; account.clear(); }
         finish(job, () -> {
-            js.accept("catalog.failed(" + (e instanceof SourceApi.Rejected) + ")");
+            js.accept("catalog.failed("+ticket+","+(e instanceof SourceApi.Rejected)+")");
             activity.error(e);
         });
     }
@@ -254,10 +262,12 @@ final class SourceClient {
         busy = true;
         BaseActivity.IO.execute(() -> {
             try {
-                String id = api.download(session(temporary == null ? account.read() : null),book,activity::save);
+                String id = api.download(session(temporary == null ? account.read() : null),book,activity::save,
+                        (bytes,total,complete) -> progress(job,ticket,index,complete ? "import" : "download",bytes,total));
+                if (!book.cover.isEmpty()) progress(job,ticket,index,"cover",0,0);
                 Covers.download(new File(activity.getFilesDir(),id),Collections.singletonList(book.cover),SourceApi.AGENT);
                 finish(job, () -> js.accept("catalog.saved("+ticket+","+index+","+JSONObject.quote(id)+")"));
-            } catch (Exception e) { failure(job,e); }
+            } catch (Exception e) { failure(job,ticket,e); }
         });
     }
 }

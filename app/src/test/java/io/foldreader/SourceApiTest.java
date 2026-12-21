@@ -55,6 +55,42 @@ public class SourceApiTest {
             assertThrows(IOException.class,()->SourceApi.importBody(new ByteArrayInputStream(body.getBytes(UTF_8)),type,book,importer));
     }
 
+    @Test public void reportActualBytesAndFinishBeforeImportWithOrWithoutLength() throws Exception {
+        byte[] text="一叶小舟，渡过青山。".getBytes(UTF_8);
+        for (long size : new long[]{text.length,-1}) {
+            List<Long> counts=new ArrayList<>();
+            List<Boolean> done=new ArrayList<>();
+            InputStream in=SourceApi.track(new ByteArrayInputStream(text),size,(n,total,end)->{
+                assertEquals(size,total);
+                counts.add(n);
+                done.add(end);
+            });
+            assertEquals(text[0]&255,in.read());
+            byte[] rest=new byte[text.length];
+            assertEquals(text.length-1,in.read(rest));
+            assertEquals(-1,in.read(rest));
+            assertEquals(-1,in.read());
+            assertEquals(Long.valueOf(0),counts.get(0));
+            assertEquals(Long.valueOf(1),counts.get(1));
+            assertEquals(Long.valueOf(text.length),counts.get(counts.size()-1));
+            assertTrue(done.get(done.size()-1));
+            assertEquals(1,Collections.frequency(done,true));
+        }
+    }
+
+    @Test public void truncatedDownloadNeverReachesShelf() throws Exception {
+        byte[] data="只收到部分正文".getBytes(UTF_8);
+        List<Long> received=new ArrayList<>();
+        InputStream in=SourceApi.track(new ByteArrayInputStream(data),data.length+20,(n,total,end)->{
+            assertFalse(end);
+            received.add(n);
+        });
+        assertThrows(IOException.class,()->Books.add(tmp.getRoot(),in,"test.txt","text/plain",
+                Collections.emptyList(),file->0));
+        assertEquals(Arrays.asList(0L,(long)data.length),received);
+        assertEquals(0,tmp.getRoot().list().length);
+    }
+
     @Test public void noLoginToArbitraryHostOrSecondAttemptAfterRejection() throws Exception {
         List<String> sent=new ArrayList<>();
         SourceApi api=new SourceApi((host,path,form,session)->{

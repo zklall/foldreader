@@ -71,3 +71,35 @@
   .record strong{font-size:16px}
   .formats{gap:12px}
 }
+
+/* The boat marks measured bytes. Without a length it drifts near the middle. */
+.voyage{position:relative;flex:none;width:100%;max-width:430px;margin-inline:auto;color:var(--pine);font-variant-numeric:tabular-nums}
+.resume-task{display:none;position:absolute;inset:0;width:100%;height:100%}
+.catalog-list>.voyage .resume-task,.find>.voyage .resume-task{display:block}
+.river{position:relative;height:34px;margin:0 19px 6px;isolation:isolate}
+.river:before,.river i{content:'';position:absolute;inset:auto -7% -8px;height:16px;background:var(--pine);-webkit-mask:url(ruling.svg) center/100% 100% no-repeat;mask:url(ruling.svg) center/100% 100% no-repeat}
+.river:before{opacity:.22}
+.river i{inset-inline:0;clip-path:inset(0 calc(100% - var(--position)) 0 0);transition:clip-path .17s linear}
+.river:after{content:'';position:absolute;bottom:-5px;left:var(--position);width:44px;height:24px;transform:translateX(-50%);background:url(boat.svg) center/contain no-repeat;transition:left .17s linear}
+.river:not([aria-valuenow]):after{left:50%;animation:drift 3s ease-in-out infinite alternate}
+@keyframes drift{from{transform:translate(-88%,0)}to{transform:translate(-12%,-1.5px)}}
+.waiting .river:after{animation-play-state:paused}
+.voyage-label{display:flex;gap:8px;align-items:baseline;white-space:nowrap;padding:4px 0 1px}
+.voyage-label strong{font:600 15px/1.5 var(--serif);letter-spacing:.05em}
+.voyage-label span{flex:1;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;text-align:right}
+.voyage-label b{font:600 15px Georgia,var(--serif);color:var(--seal)}
+.voyage-label b:empty{display:none}
+.catalog-list>.voyage,.find>.voyage{padding:7px var(--pad,12px) 15px;border-top:1px solid var(--line)}
+.editions>.voyage{margin:clamp(24px,15vh,168px) auto 0;max-width:320px}
+.editions .river{height:clamp(75px,17vh,142px);margin-inline:9%;margin-bottom:20px}
+.editions .river:before{inset:0 -10% 0;height:auto;background:radial-gradient(circle at 29% 34%,#c05b44 0 9px,transparent 10px),url(hills.svg) right top/100% 137% no-repeat;opacity:.85;mix-blend-mode:multiply;-webkit-mask:linear-gradient(90deg,transparent,#000 10% 85%,transparent),linear-gradient(#000 60%,transparent 100%);-webkit-mask-composite:source-in;mask-composite:intersect}
+.editions .river:after{width:68px;height:34px;bottom:-7px}
+.editions .river i{clip-path:none;opacity:.4;inset-inline:-10%}
+.editions .voyage-label{justify-content:center;gap:13px}
+.editions .voyage-label span{display:none}
+.editions .voyage-label strong{font-size:18px;letter-spacing:.1em}
+.editions .voyage-label b{font-size:14px}
+@media(prefers-reduced-motion:reduce){
+  .river:not([aria-valuenow]):after{animation:none}
+  .river i,.river:after{transition:none}
+}

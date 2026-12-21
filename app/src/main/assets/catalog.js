@@ -10,8 +10,87 @@ window.catalog=(()=>{
   function size(b){
     if(!valid(b.size))return ''
     if(!/^\d+$/.test(b.size))return b.size
-    const bytes=Number(b.size)
+    return amount(Number(b.size))
+  }
+  function amount(bytes){
     return bytes<1048576?Math.ceil(bytes/1024)+' KB':Number((bytes/1048576).toFixed(1))+' MB'
+  }
+  const phases={search:'正在搜索',switch:'正在切换书源',login:'正在重新登录',
+    prepare:'正在获取下载链接',download:'正在下载',import:'正在入架',cover:'正在保存封面'}
+  let task
+  function begin(phase){
+    stop()
+    const el=document.createElement('div')
+    el.className='voyage'
+    el.innerHTML=`<div class="river" role="progressbar"><i></i></div>
+      <div class="voyage-label"><strong role="status"></strong><span></span><b></b></div>
+      <button class="resume-task" aria-label="${loading?'查看搜索进度':'查看下载进度'}"></button>`
+    el.querySelector('button').onclick=()=>{
+      if(root.hidden){
+        root.hidden=false
+        $('#app').inert=$('#nav').inert=true
+        document.body.classList.add('browsing')
+      }
+      if(pending>=0)select(pending)
+      else mount()
+    }
+    const start=Date.now()
+    task={el,start,changed:start,phase,bytes:0,total:0,timer:setInterval(update,1000)}
+    mount()
+  }
+  function stop(){
+    if(!task)return
+    clearInterval(task.timer)
+    task.el.remove()
+    task=null
+  }
+  function mount(){
+    if(!task)return
+    const el=task.el
+    if(root.hidden){
+      $('#remote')?.after(el)
+    }else if(loading)root.querySelector('.editions').append(el)
+    else if(selected===pending)root.querySelector('.book-action').append(el)
+    else root.querySelector('.catalog-list').append(el)
+    update()
+  }
+  function progress(id,index,phase,bytes=0,total=0){
+    if(!task||id!==ticket||index!==pending||!phases[phase])return
+    Object.assign(task,{phase,bytes,total,changed:Date.now()})
+    update()
+  }
+  function update(){
+    const {el,phase,bytes,total,start,changed}=task
+    const age=Math.floor((Date.now()-changed)/1000)
+    const stalled=age>=8&&['download','prepare','search'].includes(phase)
+    const label=stalled?(phase==='download'?'等待数据':'等待书源响应'):phases[phase]
+    const downloading=phase==='download'
+    const known=downloading&&total>0
+    const ratio=known?Math.min(1,bytes/total):0
+    const value=known?Math.floor(ratio*100)+'%':''
+    const elapsed=Math.floor((Date.now()-start)/1000)
+    const detail=downloading?amount(bytes)+(known?' / '+amount(total):''):''
+    const time=elapsed?(stalled?age:elapsed)+' 秒':''
+    const title=pending>=0&&(root.hidden||selected!==pending)?rows[pending].title:''
+    const write=(selector,text)=>{
+      const node=el.querySelector(selector)
+      if(node.textContent!==text)node.textContent=text
+    }
+    write('strong',label)
+    write('span',stalled&&known?time:title||detail)
+    write('b',value||(downloading&&title&&!stalled?detail:time))
+    const river=el.querySelector('.river')
+    river.setAttribute('aria-label',label)
+    river.setAttribute('aria-valuetext',[value,detail].filter(Boolean).join(' ')||time)
+    if(known)river.setAttribute('aria-valuenow',Math.floor(ratio*100))
+    else river.removeAttribute('aria-valuenow')
+    river.style.setProperty('--position',ratio*100+'%')
+    el.classList.toggle('waiting',stalled)
+  }
+  function busy(){
+    if(!task)return false
+    notify(loading?'正在搜索':'请等待当前下载完成')
+    return true
   }
   function jacket(i){
     const b=rows[i]
@@ -39,6 +118,7 @@ window.catalog=(()=>{
       </span>${icon('next')}</button>`
   }
   function searching(id,text){
+    $('#toast').hidden=true
     ticket=id;query=text;rows=[];selected=pending=-1;format='';visible=[];loading=true
     document.activeElement?.blur()
     $('#app').inert=$('#nav').inert=true
@@ -53,17 +133,20 @@ window.catalog=(()=>{
         </div>
         <div class="formats"></div>
       </div>
-      <div class="editions" role="region" aria-label="搜索结果"><div class="empty" role="status">正在搜索…</div></div>
+      <div class="editions" role="region" aria-label="搜索结果"></div>
       </div><section class="book-info" aria-label="书籍详情" hidden></section>`
+    begin('search')
     root.querySelector('form').onsubmit=e=>{
       e.preventDefault()
       const q=e.target.querySelector('input').value.trim()
-      if(q&&!loading&&pending<0)connect(q)
+      if(q)connect(q)
     }
   }
   function results(id,items){
-    if(id!==ticket||root.hidden)return
-    loading=false;rows=items
+    if(id!==ticket||!loading)return
+    stop();loading=false
+    if(root.hidden)return close()
+    rows=items
     list()
   }
   function list(){
@@ -78,6 +161,7 @@ window.catalog=(()=>{
     root.classList.remove('inspecting')
     root.querySelector('.book-info').hidden=true
     if(wide.matches&&visible.length)select(visible[0])
+    else mount()
   }
   function select(i){
     if(!rows[i])return
@@ -111,10 +195,11 @@ window.catalog=(()=>{
   }
   function action(){
     const b=rows[selected]
-    if(!b)return
-    const text=b.saved?'打开阅读':pending===selected?'正在下载…':'下载到书架'
-    root.querySelector('.book-action').innerHTML=`<button class="primary" data-save ${pending>=0?'disabled':''}>
+    if(!b){mount();return}
+    const text=b.saved?'打开阅读':b.failed?'下载失败，重试':'下载到书架'
+    root.querySelector('.book-action').innerHTML=`<button class="primary" data-save ${pending===selected?'hidden':''} ${pending>=0?'disabled':''}>
       ${icon(b.saved?'book':'download')}${text}</button>`
+    mount()
   }
   function details(id,i,data,complete){
     if(id!==ticket||!rows[i]||root.hidden)return
@@ -122,8 +207,13 @@ window.catalog=(()=>{
     if(selected===i)paint()
   }
   function saved(id,i,bookId){
-    if(ticket!==id||root.hidden){imported();return}
-    pending=-1
+    if(ticket!==id||pending!==i)return
+    stop();pending=-1
+    if(root.hidden){
+      close();refresh()
+      if(tab==='shelf'&&!current)render()
+      return notify('已加入本地书架')
+    }
     rows[i].saved=bookId
     refresh()
     const el=root.querySelector(`[data-edition="${i}"]`)
@@ -131,19 +221,23 @@ window.catalog=(()=>{
     action()
     notify('已加入本地书架')
   }
-  function failed(expired){
-    pending=-1;loading=false
+  function failed(id,expired){
+    if(id!==ticket||!task)return
+    if(pending>=0)rows[pending].failed=true
+    stop();pending=-1;loading=false
     if(expired){close();render();return}
-    if(root.hidden)return
+    if(root.hidden)return close()
     if(rows.length)action()
     else root.querySelector('.editions').innerHTML=`<div class="empty"><p>搜索失败</p><button class="primary" data-retry>重试</button></div>`
   }
   function close(){
-    root.hidden=true;root.replaceChildren()
+    root.hidden=true
     $('#app').inert=$('#nav').inert=false
     document.body.classList.remove('browsing')
-    ticket=null;rows=[];selected=-1
     if($('#query'))$('#query').value=query
+    if(task)return mount()
+    root.replaceChildren()
+    ticket=null;rows=[];selected=-1
   }
   function back(){
     if(root.hidden)return false
@@ -151,7 +245,7 @@ window.catalog=(()=>{
       root.classList.remove('inspecting')
       root.querySelector('.book-info').hidden=true
       root.querySelector(`[data-edition="${selected}"]`)?.setAttribute('aria-pressed',false)
-      selected=-1
+      selected=-1;mount()
     }else close()
     return true
   }
@@ -173,7 +267,9 @@ window.catalog=(()=>{
         if(b)openBook(b)
         return
       }
-      pending=selected;action()
+      pending=selected
+      begin('prepare')
+      action()
       Device.sourceDownload(ticket,selected)
     }
   })
@@ -187,5 +283,8 @@ window.catalog=(()=>{
     if(root.hidden)return
     if(wide.matches&&visible.length&&selected<0)select(visible[0])
   })
-  return {searching,results,details,failed,saved,back,layout}
+  function reset(){
+    stop();loading=false;pending=-1;close()
+  }
+  return {searching,results,details,progress,failed,saved,back,layout,mount,busy,reset}
 })()
