@@ -17,6 +17,7 @@ const books=['EPUB','TXT','PDF'].map((format,i)=>({
     await p.route('**/*',r=>{
       const u=new URL(r.request().url())
       if(u.host!=='reader.invalid')return r.abort()
+      if(u.pathname.endsWith('/notes'))return r.fulfill({json:[]})
       if(u.pathname.endsWith('/part0'))return r.fulfill({body:text})
       if(u.pathname.includes('/page'))return r.fulfill({path:assets+'hills.svg'})
       return r.fulfill({path:assets+u.pathname.slice(1)})
@@ -75,7 +76,7 @@ const books=['EPUB','TXT','PDF'].map((format,i)=>({
     assert.equal(await height(),normal)
     assert.deepEqual(await p.evaluate(()=>mode),[true,false])
     await click('immersive')
-    await p.touchscreen.tap(345,420)
+    await p.touchscreen.tap(385,420)
     assert(await p.evaluate(()=>position)>pos)
     await p.evaluate(()=>back())
     assert.equal(await height(),normal)

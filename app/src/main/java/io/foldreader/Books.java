@@ -74,7 +74,7 @@ final class Books {
                 meta.put("format", "PDF").put("pages", pdf.count(original));
             } else if (head[0] == 'P' && head[1] == 'K') {
                 meta.put("format", "EPUB");
-                book.epub(original, meta);
+                book.epub(original, meta, false);
             } else if (name.toLowerCase(Locale.ROOT).endsWith(".txt") || "text/plain".equals(mime)) {
                 if (original.length() > 16 * MB) throw new IOException("TXT 最大支持 16 MB");
                 String text = decode(Files.readAllBytes(original.toPath())).trim();
@@ -144,7 +144,7 @@ final class Books {
         return Jsoup.parse(decode(read(zip, path, 4 * MB)), "", Parser.xmlParser());
     }
 
-    private static String path(String from, String href) {
+    static String path(String from, String href) {
         URI base = new File("/" + from).toURI();
         URI target = base.resolve(href.replace(" ", "%20")).normalize();
         if (!"file".equals(target.getScheme()) || target.getPath() == null) return "";
@@ -196,7 +196,26 @@ final class Books {
         return false;
     }
 
-    private void epub(File original, JSONObject meta) throws Exception {
+    private Document page(ZipFile zip, String file) throws IOException {
+        Document doc = Jsoup.parse(decode(read(zip,file,4*MB)));
+        doc.select("script,style,iframe,object,noscript").remove();
+        return doc;
+    }
+
+    // Older installations have the original EPUB but no index. Reuse the same extraction
+    // rules without rewriting any chapters, artwork, metadata or reader offsets.
+    static synchronized InputStream notes(File dir) throws Exception {
+        File index = new File(dir,"notes");
+        if (!index.isFile()) {
+            JSONObject info = new JSONObject(new String(Files.readAllBytes(new File(dir,"info").toPath()), UTF_8));
+            if (!"EPUB".equals(info.optString("format"))) throw new IOException();
+            new Books(dir).epub(new File(dir,"source"),info,true);
+        }
+        return new FileInputStream(index);
+    }
+
+    private void epub(File original, JSONObject meta, boolean indexOnly) throws Exception {
+        Footnotes notes = new Footnotes();
         try (ZipFile zip = new ZipFile(original)) {
             String opf = xml(zip, "META-INF/container.xml").select("rootfile").attr("full-path");
             Document manifest = xml(zip, opf);
@@ -215,8 +234,7 @@ final class Books {
                 String href = items.get(ref.attr("idref"));
                 if (href == null) continue;
                 String file = path(opf, href);
-                Document doc = Jsoup.parse(decode(read(zip, file, 4 * MB)));
-                doc.select("script,style,iframe,object,noscript").remove();
+                Document doc = page(zip,file);
                 String label = doc.select("h1,h2,h3").first() == null ? doc.title() :
                         doc.select("h1,h2,h3").first().text();
                 if (label.isEmpty()) label = "第 " + (chapters.length() + 1) + " 节";
@@ -226,7 +244,8 @@ final class Books {
                         if (!src.matches("(?i).+\\.(png|jpg|jpeg|webp|gif)")) continue;
                         if (!images.containsKey(src)) {
                             String key = "image" + images.size();
-                            Files.write(new File(dir,key).toPath(), read(zip,src,8*MB));
+                            byte[] bytes = read(zip,src,8*MB);
+                            if (!indexOnly) Files.write(new File(dir,key).toPath(), bytes);
                             images.put(src,key);
                         }
                         img.before(new org.jsoup.nodes.TextNode("\n[[" + images.get(src) + "]]\n"));
@@ -234,7 +253,22 @@ final class Books {
                 }
                 for (Element block : doc.select("br,p,div,li,blockquote,h1,h2,h3,h4,tr"))
                     block.after(new org.jsoup.nodes.TextNode("\n"));
-                chapter(label, doc.body().wholeText().replaceAll("[ \\t]*\\n\\s*", "\n"));
+                String text = Footnotes.plain(doc.body());
+                notes.collect(file,doc.body(),total,text);
+                if (indexOnly) total+=text.length();
+                else chapter(label,text);
+            }
+            try {
+                Books targets = new Books(dir); // Separate extraction budget for linked note pages.
+                JSONArray index = indexOnly && total!=meta.optInt("length") ? new JSONArray()
+                        : notes.resolve(file->targets.page(zip,file));
+                File temp = File.createTempFile("notes-", ".tmp", dir);
+                try {
+                    Files.write(temp.toPath(),index.toString().getBytes(UTF_8));
+                    Files.move(temp.toPath(),new File(dir,"notes").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } finally { temp.delete(); }
+            } catch (Exception e) {
+                if (indexOnly) throw e; // A missing optional index must not block a new import.
             }
         }
     }

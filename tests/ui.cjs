@@ -29,6 +29,7 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
  })
  await page.route('https://reader.invalid/**',r=>{
   const path=new URL(r.request().url()).pathname
+  if(path.endsWith('/notes'))return r.fulfill({json:[]})
   if(path.startsWith('/book/')||path==='/search')return r.fulfill({contentType:'text/html',body:'<html lang="zh"><body></body></html>'})
   if(path.endsWith('/cover')){
    if(path.startsWith('/c'))return r.fulfill({contentType:'image/svg+xml',body:`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="#184944"/><circle cx="150" cy="230" r="92" fill="#edd49d"/><path d="M0 310L100 202L190 295L246 253L300 315V450H0Z" fill="#8bb6ae"/><text x="22" y="72" font-size="42" fill="white">封面示例</text></svg>`})
@@ -206,8 +207,8 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
  const columns=()=>evalPage(`[...document.querySelectorAll('#flow p')].flatMap(p=>[...p.getClientRects()].map(r=>Math.round(r.x))).filter((x,i,a)=>x>=0&&x<innerWidth&&a.indexOf(x)===i)`)
  const swipe=async (from,to)=>page.locator('#viewport').evaluate((pane,[a,b])=>{
    const point=x=>new Touch({identifier:1,target:pane,clientX:x,clientY:220})
-   pane.dispatchEvent(new TouchEvent('touchstart',{touches:[point(a)]}))
-   pane.dispatchEvent(new TouchEvent('touchend',{changedTouches:[point(b)],cancelable:true}))
+   pane.dispatchEvent(new TouchEvent('touchstart',{bubbles:true,touches:[point(a)]}))
+   pane.dispatchEvent(new TouchEvent('touchend',{bubbles:true,changedTouches:[point(b)],cancelable:true}))
  },[from,to])
  const original=await columns()
  assert.equal(original.length,2)

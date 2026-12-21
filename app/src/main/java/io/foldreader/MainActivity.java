@@ -89,6 +89,10 @@ public final class MainActivity extends BaseActivity {
                     path.endsWith(".css") ? "text/css" : "text/html";
             return new WebResourceResponse(type, "UTF-8", getAssets().open(path.substring(1)));
         }
+        if (path.matches("/[a-f0-9]{64}/notes")) {
+            File dir = new File(getFilesDir(),path.substring(1,65));
+            return new WebResourceResponse("application/json","UTF-8",Books.notes(dir));
+        }
         if (path.matches("/[a-f0-9]{64}/(part|page|image)[0-9]{1,8}")) {
             File dir = new File(getFilesDir(), path.substring(1,65));
             String key = path.substring(66);

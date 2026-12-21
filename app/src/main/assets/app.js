@@ -336,6 +336,7 @@ document.addEventListener('click',e=>{
   }
 })
 function back(){
+  if(closeNote())return
   if(catalog.back())return
   if($('#update-panel') && $('#sheet .version'))return preferences()
   if(!$('#shade').hidden)return dismiss()

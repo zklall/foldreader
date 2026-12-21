@@ -1,6 +1,6 @@
 'use strict'
 const reader=$('#reader')
-let current,position,hinge=null,canSpread=false,spread=1,group,turns=[],page=0,request=0,loaded=false
+let bookNotes,current,position,hinge=null,canSpread=false,spread=1,group,turns=[],page=0,request=0,loaded=false
 const isPdf=()=>current.format==='PDF'
 const reversed=()=>info(current).order==='rtl'
 const paired=index=>index-index%spread
@@ -16,6 +16,7 @@ function setImmersive(enabled){
   if(loaded)resizeReader()
 }
 function closeBook(){
+  closeNote();bookNotes=null
   request++;current=null;loaded=false;dismiss()
   setImmersive(false)
   reader.innerHTML='';reader.hidden=true
@@ -23,6 +24,7 @@ function closeBook(){
   render()
 }
 function openBook(b,pos){
+  closeNote();bookNotes=readNotes(b)
   current=b;loaded=false;dismiss()
   reader.classList.toggle('reflow',!isPdf())
   setImmersive(false)
@@ -39,7 +41,7 @@ function openBook(b,pos){
     <div class="row controls">${btn('toc','list','目录和进度')}
     ${btn('prev','back','上一页')}<button id="stats" data-act="toc" aria-label="阅读进度"></button>${btn('next','next','下一页')}
     ${btn('marks','marks','本书书签')}</div>`
-  bindGestures($('#viewport'))
+  bindGestures(reader)
   load(position)
 }
 const fontSize=()=>state.font||19
@@ -55,9 +57,14 @@ function changeFont(value){
   else save()
 }
 function bindGestures(pane){
+  const readingArea=target=>target===reader||target.closest('#viewport,#folios')
   let touch,pinch
   const distance=([a,b])=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)
   pane.ontouchstart=e=>{
+    if(!readingArea(e.target)){
+      touch=pinch=null
+      return
+    }
     if(e.touches.length===1){
       touch=e.touches[0]
       return
@@ -93,7 +100,7 @@ function bindGestures(pane){
     if(Math.abs(x)>45&&Math.abs(x)>Math.abs(y)){e.preventDefault();physicalTurn(x<0?1:-1)}
   }
   pane.onclick=e=>{
-    if(!getSelection().isCollapsed||visualViewport.scale>1.05)return
+    if(!readingArea(e.target)||!getSelection().isCollapsed||visualViewport.scale>1.05)return
     const bounds=pane.getBoundingClientRect()
     const x=(e.clientX-bounds.left)/bounds.width
     if(x<.33||x>.67)physicalTurn(x<.33?-1:1)
@@ -108,11 +115,43 @@ function updateLayoutOptions(){
     button.setAttribute('aria-pressed',String(+button.dataset.pages===spread))
   }
 }
+const spacing=[
+  ['lineHeight','行距',1.4,2.6,.1,2],
+  ['pageSide','左右页边距',8,48,2,24],
+  ['pageEdge','上下页边距',8,60,2,26]
+]
+function spacingControls(){
+  return spacing.map(([key,label,min,max,step,fallback])=>{
+    if(key==='lineHeight'&&isPdf())return ''
+    const value=state[key]??fallback
+    return `<label class="spacing">${label}
+      <input type="range" aria-label="${label}" data-space="${key}" min="${min}" max="${max}" step="${step}" value="${value}">
+      <output>${value}</output></label>`
+  }).join('')
+}
+function bindSpacing(){
+  for(const input of document.querySelectorAll('#sheet [data-space]')){
+    input.oninput=()=>{
+      input.nextElementSibling.textContent=input.value
+      state[input.dataset.space]=input.valueAsNumber
+      size()
+    }
+    input.onchange=()=>{
+      save()
+      if(loaded&&!isPdf())paginate(position)
+    }
+  }
+}
 function size(){
   const w=innerWidth,h=innerHeight
   const vertical=hinge&&hinge[3]-hinge[1]>h*.55
   const horizontal=hinge&&hinge[2]-hinge[0]>w*.55
-  const gap=vertical?Math.max(46,hinge[2]-hinge[0]+44):48
+  const side=state.pageSide??24
+  const edge=Math.min(state.pageEdge??26,Math.floor((horizontal?hinge[1]:h)*.12))
+  const gap=(vertical?hinge[2]-hinge[0]:0)+2*side
+  reader.style.setProperty('--side',side+'px')
+  reader.style.setProperty('--edge',edge+'px')
+  reader.style.setProperty('--leading',state.lineHeight??2)
   canSpread=(vertical||w>=620)&&!horizontal&&w>=480
   spread=canSpread&&state.widePages!==1?2:1
   updateLayoutOptions()
@@ -162,6 +201,10 @@ async function load(pos,fromEnd=false){
   const list=groups(b.chapters)
   group=list.find(g=>pos>=g.start&&pos<g.start+g.size)||list[0]
   try{
+    const notes=await bookNotes
+    if(request!==version)return
+    let cursor=0
+    while(cursor<notes.length&&notes[cursor].at<group.start)cursor++
     for(const part of group.parts){
       const i=b.chapters.indexOf(part)
       const r=await fetch(`/${b.id}/part${i}`)
@@ -177,7 +220,14 @@ async function load(pos,fromEnd=false){
       let offset=part.start
       for(const line of text.split('\n')){
         const p=document.createElement('p')
-        if(/^\[\[image\d+\]\]$/.test(line)){
+        const first=cursor
+        while(cursor<notes.length&&notes[cursor].at<offset+line.length)cursor++
+        if(first!==cursor){
+          // Imported images occupy a separate line. Keep a linked note icon next to its text.
+          const previous=section.lastElementChild
+          const inline=notes[first].mark.startsWith('[[image')&&previous?.matches('p')&&previous.textContent
+          appendText(inline?previous:p,line.trim(),offset+line.length-line.trimStart().length,notes.slice(first,cursor))
+        }else if(/^\[\[image\d+\]\]$/.test(line)){
           const img=document.createElement('img')
           img.src=`/${b.id}/${line.slice(2,-2)}`
           p.append(img)
@@ -217,12 +267,23 @@ function paginate(pos){
     const first=column(rects[0]),last=column(rects[rects.length-1])
     if(first>=turns.length)turns[first]=start
     if(last<=first||!p.textContent)continue
-    const node=p.firstChild
+    // A note button splits the paragraph into several text nodes. Keep the binary
+    // search in source order, including references in the middle of long paragraphs.
+    const runs=[]
+    let length=0
+    for(const child of p.childNodes){
+      const node=child.nodeType===Node.TEXT_NODE?child:child.firstChild
+      if(!node?.length)continue
+      runs.push({node,start:length})
+      length+=node.length
+    }
     for(let col=first+1;col<=last;col++){
-      let lo=0,hi=node.length
+      let lo=0,hi=length
       while(lo<hi){
         const mid=(lo+hi)>>1
-        range.setStart(node,mid);range.setEnd(node,mid+1)
+        const run=runs.find(r=>mid<r.start+r.node.length)
+        const index=mid-run.start
+        range.setStart(run.node,index);range.setEnd(run.node,index+1)
         if(column(range.getBoundingClientRect())<col)lo=mid+1
         else hi=mid
       }
@@ -284,6 +345,7 @@ function turn(direction){
 }
 function resizeReader(){
   if(!current)return
+  closeNote()
   size()
   if(!loaded)return
   if(isPdf())display(position)
@@ -337,6 +399,7 @@ function readerEvent(act,el,b){
     case 'settings':
       modal('阅读设置',`${isPdf()?'':`<div class="font-size row"><span>字号</span>
           ${btn('smaller','minus','减小字号')}<output id="pt">${fontSize()}</output>${btn('larger','add','增大字号')}</div>`}
+        ${spacingControls()}
         <div class="themes">${[['paper','原纸','paper'],['warm','暖纸','sun'],['night','夜间','moon']].map(
           ([theme,label,pic])=>`<button data-act="theme" data-theme="${theme}" aria-pressed="${(state.theme||'paper')===theme}">${icon(pic)}${label}</button>`).join('')}</div>
         <div class="duo order page-layout" role="group" aria-label="页面布局">
@@ -348,6 +411,7 @@ function readerEvent(act,el,b){
           <button data-act="order" data-order="ltr" aria-pressed="${!reversed()}"><span>1 ${icon('forward')} 2</span>从左到右</button>
           <button data-act="order" data-order="rtl" aria-pressed="${reversed()}"><span>2 ${icon('forward')} 1</span>从右到左</button>
         </div>`)
+      bindSpacing()
       return updateLayoutOptions()
     case 'layout':
       if(!canSpread)return
