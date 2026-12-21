@@ -152,9 +152,8 @@ function render(){
       if(!searching)actions+=btn('search','search','搜索')
       actions+=btn('add','add','添加书籍','round')
     }
-  }else if(tab==='source'){
-    actions=btn('sourceHome','web','Z-Library 首页')
-    if(state.sourceOpened)actions+=btn('logout','logout','清除登录')
+  }else if(tab==='source' && state.sourceOpened){
+    actions=btn('logout','logout','清除登录')
   }
   $('#app').innerHTML=`<header class="row"><h1>${onShelf?'<i class="logo" aria-hidden="true"></i>':''}${title}</h1>
     ${actions}</header><div id="view"></div>`
@@ -242,6 +241,7 @@ function source(){
 }
 function connect(q,login=false){
   keyword=q.trim()
+  if(!login && !keyword)return
   if(!state.sourceOpened){
     state.sourceOpened=true
     save()
@@ -315,7 +315,6 @@ document.addEventListener('click',e=>{
       return connect(el.dataset.category)
     case 'online':keyword=keyword.trim().replace(/^#/,'')||category;tab='source';return render()
     case 'login':return connect('',true)
-    case 'sourceHome':return connect('')
     case 'logout':return modal('清除登录和已保存的密码？',`<button class="primary full" data-act="clear">${icon('logout')}确认清除</button>`)
     case 'clear':dismiss();Device.clearSession();delete state.sourceOpened;save();return render()
     case 'add':return modal('添加书籍',`<div class="duo"><button data-act="pick">${icon('file')}本地导入</button>

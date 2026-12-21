@@ -16,7 +16,7 @@ small,.details,.by,.caption{color:var(--muted);font-size:13px}
 .i .wash{opacity:var(--density,.21)}
 .i .accent{fill:var(--spot,currentColor)}
 .i.next path{transform:translateX(24px) scaleX(-1)}
-.search .ink,.shelf .ink,.book .ink,.web .ink,.user .ink,.scroll .ink,.castle .ink,.eye .ink,.moon .ink,.feather .ink{fill-rule:evenodd}
+.search .ink,.shelf .ink,.book .ink,.user .ink,.scroll .ink,.castle .ink,.eye .ink,.moon .ink,.feather .ink{fill-rule:evenodd}
 header,.tiles,.themes,nav [aria-current]{--spot:var(--seal)}
 :root{--brush:url(brush.svg) center/100% 100% no-repeat;--wash:url(wash.svg) center/contain no-repeat}
 button,.input input{font-family:var(--serif)}

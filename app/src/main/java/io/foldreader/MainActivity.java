@@ -144,7 +144,6 @@ public final class MainActivity extends BaseActivity {
             runOnUiThread(() -> {
                 if (login) sourceClient.login("");
                 else if (query != null && !query.trim().isEmpty()) sourceClient.search(query.trim());
-                else startActivityForResult(new Intent(MainActivity.this, SourceActivity.class), 2);
             });
         }
         @JavascriptInterface public void sourceDetails(int batch, int index) {
@@ -177,8 +176,7 @@ public final class MainActivity extends BaseActivity {
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
-        if (result != RESULT_OK || data == null) return;
-        if (code == 2) { js("imported()"); return; }
+        if (code != 1 || result != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null || !"content".equals(uri.getScheme())) return;
         js("busy(true)");
