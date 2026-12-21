@@ -1,6 +1,6 @@
 'use strict'
 const reader=$('#reader')
-let current,position,hinge=null,spread=1,group,turns=[],page=0,request=0,loaded=false
+let current,position,hinge=null,canSpread=false,spread=1,group,turns=[],page=0,request=0,loaded=false
 const isPdf=()=>current.format==='PDF'
 const reversed=()=>info(current).order==='rtl'
 const paired=index=>index-index%spread
@@ -10,20 +10,28 @@ function fold(rect){
   catalog.layout(hinge)
   if(current)resizeReader()
 }
+function setImmersive(enabled){
+  reader.classList.toggle('quiet',enabled)
+  Device.readerMode?.(!!current&&!isPdf(),enabled)
+  if(loaded)resizeReader()
+}
 function closeBook(){
   request++;current=null;loaded=false;dismiss()
+  setImmersive(false)
   reader.innerHTML='';reader.hidden=true
   document.body.classList.remove('reading')
   render()
 }
 function openBook(b,pos){
   current=b;loaded=false;dismiss()
-  reader.classList.remove('quiet')
+  reader.classList.toggle('reflow',!isPdf())
+  setImmersive(false)
   position=pos??info(b).position??0
   reader.hidden=false
   document.body.classList.add('reading')
   reader.innerHTML=`<div class="row top">${btn('leave','back','返回')}
     <span class="name">${esc(b.title)}</span>
+    ${btn('immersive','fullscreen','沉浸阅读')}
     ${btn('settings','text','阅读设置')}
     ${btn('bookmark','mark','添加书签')}</div>
     <div id="viewport"><div id="flow"></div></div>
@@ -31,28 +39,83 @@ function openBook(b,pos){
     <div class="row controls">${btn('toc','list','目录和进度')}
     ${btn('prev','back','上一页')}<button id="stats" data-act="toc" aria-label="阅读进度"></button>${btn('next','next','下一页')}
     ${btn('marks','marks','本书书签')}</div>`
-  let touch
-  const pane=$('#viewport')
-  pane.ontouchstart=e=>{touch=e.touches.length===1?e.touches[0]:null}
+  bindGestures($('#viewport'))
+  load(position)
+}
+const fontSize=()=>state.font||19
+function changeFont(value){
+  const font=Math.max(14,Math.min(32,Math.round(value)))
+  if(font===fontSize())return
+  state.font=font
+  const output=$('#pt')
+  if(output)output.textContent=font
+  // Use the current text offset even when the new page starts elsewhere.
+  reader.style.setProperty('--font',font+'px')
+  if(loaded)paginate(position)
+  else save()
+}
+function bindGestures(pane){
+  let touch,pinch
+  const distance=([a,b])=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)
+  pane.ontouchstart=e=>{
+    if(e.touches.length===1){
+      touch=e.touches[0]
+      return
+    }
+    touch=null
+    if(isPdf())return
+    e.preventDefault()
+    pinch=e.touches.length===2?{
+      start:distance(e.touches),font:fontSize(),last:-Infinity
+    }:null
+  }
+  pane.ontouchmove=e=>{
+    if(!pinch||e.touches.length!==2)return
+    e.preventDefault()
+    // A fixed travel per step keeps small initial finger gaps from causing huge jumps.
+    pinch.value=pinch.font+(distance(e.touches)-pinch.start)/14
+    if(e.timeStamp-pinch.last>=80){
+      pinch.last=e.timeStamp
+      changeFont(pinch.value)
+    }
+  }
+  pane.ontouchcancel=()=>{touch=pinch=null}
   pane.ontouchend=e=>{
+    if(pinch){
+      e.preventDefault()
+      if(pinch.value!=null)changeFont(pinch.value)
+      pinch=null
+      return
+    }
     if(!touch||visualViewport.scale>1.05)return
     const end=e.changedTouches[0],x=end.clientX-touch.clientX,y=end.clientY-touch.clientY
+    touch=null
     if(Math.abs(x)>45&&Math.abs(x)>Math.abs(y)){e.preventDefault();physicalTurn(x<0?1:-1)}
   }
   pane.onclick=e=>{
     if(!getSelection().isCollapsed||visualViewport.scale>1.05)return
-    const x=e.clientX/innerWidth
+    const bounds=pane.getBoundingClientRect()
+    const x=(e.clientX-bounds.left)/bounds.width
     if(x<.33||x>.67)physicalTurn(x<.33?-1:1)
-    else reader.classList.toggle('quiet')
+    else setImmersive(!reader.classList.contains('quiet'))
   }
-  load(position)
+}
+function updateLayoutOptions(){
+  const options=$('#sheet .page-layout')
+  if(!options)return
+  options.hidden=!canSpread
+  for(const button of options.querySelectorAll('button')){
+    button.setAttribute('aria-pressed',String(+button.dataset.pages===spread))
+  }
 }
 function size(){
   const w=innerWidth,h=innerHeight
   const vertical=hinge&&hinge[3]-hinge[1]>h*.55
   const horizontal=hinge&&hinge[2]-hinge[0]>w*.55
   const gap=vertical?Math.max(46,hinge[2]-hinge[0]+44):48
-  spread=(vertical||w>=620)&&!horizontal&&w>=480?2:1
+  canSpread=(vertical||w>=620)&&!horizontal&&w>=480
+  spread=canSpread&&state.widePages!==1?2:1
+  updateLayoutOptions()
   let left=0,right=0
   if(vertical&&spread===2){
     const offset=Math.round(hinge[0]+hinge[2]-w)
@@ -61,7 +124,7 @@ function size(){
   reader.style.left=left+'px';reader.style.right=right+'px'
   reader.style.bottom=horizontal?Math.max(0,h-hinge[1])+'px':'0'
   reader.style.setProperty('--gap',gap+'px')
-  reader.style.setProperty('--font',(state.font||19)+'px')
+  reader.style.setProperty('--font',fontSize()+'px')
   reader.dataset.theme=state.theme||'paper'
   reader.classList.toggle('spread',spread===2)
   reader.classList.toggle('reverse',reversed())
@@ -254,6 +317,7 @@ function marks(local){
 function readerEvent(act,el,b){
   switch(act){
     case 'leave':return closeBook()
+    case 'immersive':return setImmersive(true)
     case 'prev':return turn(-1)
     case 'next':return turn(1)
     case 'bookmark':return bookmark()
@@ -272,22 +336,29 @@ function readerEvent(act,el,b){
     }
     case 'settings':
       modal('阅读设置',`${isPdf()?'':`<div class="font-size row"><span>字号</span>
-          ${btn('smaller','minus','减小字号')}<output id="pt">${state.font||19}</output>${btn('larger','add','增大字号')}</div>`}
+          ${btn('smaller','minus','减小字号')}<output id="pt">${fontSize()}</output>${btn('larger','add','增大字号')}</div>`}
         <div class="themes">${[['paper','原纸','paper'],['warm','暖纸','sun'],['night','夜间','moon']].map(
           ([theme,label,pic])=>`<button data-act="theme" data-theme="${theme}" aria-pressed="${(state.theme||'paper')===theme}">${icon(pic)}${label}</button>`).join('')}</div>
+        <div class="duo order page-layout" role="group" aria-label="页面布局">
+          <button data-act="layout" data-pages="1">${icon('paper')}单页</button>
+          <button data-act="layout" data-pages="2">${icon('book')}双页</button>
+        </div>
         <h3>翻页方向</h3>
         <div class="duo order">
           <button data-act="order" data-order="ltr" aria-pressed="${!reversed()}"><span>1 ${icon('forward')} 2</span>从左到右</button>
           <button data-act="order" data-order="rtl" aria-pressed="${reversed()}"><span>2 ${icon('forward')} 1</span>从右到左</button>
         </div>`)
-      return
+      return updateLayoutOptions()
+    case 'layout':
+      if(!canSpread)return
+      state.widePages=+el.dataset.pages
+      save();dismiss();return resizeReader()
     case 'order':
       info(current).order=el.dataset.order
       save();resizeReader();dismiss()
       return
     case 'smaller':case 'larger':
-      state.font=Math.max(14,Math.min(32,(state.font||19)+(act==='larger'?1:-1)))
-      $('#pt').textContent=state.font;save();return resizeReader()
+      return changeFont(fontSize()+(act==='larger'?1:-1))
     case 'theme':state.theme=el.dataset.theme;save();dismiss();return resizeReader()
   }
 }

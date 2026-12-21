@@ -339,7 +339,8 @@ function back(){
   if(catalog.back())return
   if($('#update-panel') && $('#sheet .version'))return preferences()
   if(!$('#shade').hidden)return dismiss()
-  if(!$('#reader').hidden)return closeBook()
+  if(reader.classList.contains('quiet'))return setImmersive(false)
+  if(!reader.hidden)return closeBook()
   if(tab!=='shelf'||searching||category)return switchTab('shelf')
   Device.exit()
 }

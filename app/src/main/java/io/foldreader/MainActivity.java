@@ -10,6 +10,9 @@ import android.provider.OpenableColumns;
 import android.webkit.*;
 import android.widget.FrameLayout;
 import androidx.core.util.Consumer;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter;
 import androidx.window.layout.*;
 import org.json.*;
@@ -135,6 +138,21 @@ public final class MainActivity extends BaseActivity {
                 catch (Exception ignored) {}
             }
             return items.toString();
+        }
+        @JavascriptInterface public void readerMode(boolean reflow, boolean immersive) {
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                // Text books handle pinches by repaginating. PDF pages are rendered images.
+                library.getSettings().setSupportZoom(!reflow);
+                WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), library);
+                if (immersive) {
+                    bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    bars.hide(WindowInsetsCompat.Type.systemBars());
+                } else {
+                    bars.show(WindowInsetsCompat.Type.systemBars());
+                    bars.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT);
+                }
+            });
         }
         @JavascriptInterface public void pick() {
             runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
