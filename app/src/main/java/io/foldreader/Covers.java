@@ -53,6 +53,28 @@ final class Covers {
         }
     }
 
+    private static final class PreviewCache {
+        static final android.util.LruCache<String,byte[]> images =
+                new android.util.LruCache<String,byte[]>(4 * 1024 * 1024) {
+                    @Override protected int sizeOf(String url, byte[] bytes) { return bytes.length; }
+                };
+    }
+
+    static InputStream preview(String url, File cache) throws IOException {
+        byte[] bytes = PreviewCache.images.get(url);
+        if (bytes == null) {
+            byte[] raw = fetch(url,SourceApi.AGENT,SystemClock.elapsedRealtime()+5500);
+            if (raw == null) throw new FileNotFoundException();
+            File tmp = File.createTempFile("preview-", ".jpg", cache);
+            try {
+                if (!store(tmp,raw,480)) throw new FileNotFoundException();
+                bytes = Files.readAllBytes(tmp.toPath());
+                PreviewCache.images.put(url,bytes);
+            } finally { tmp.delete(); }
+        }
+        return new ByteArrayInputStream(bytes);
+    }
+
     private static boolean publicImage(String url) throws IOException {
         if (url.length() > 2048 || !SourceActivity.secure(url)) return false;
         URI uri = URI.create(url);
@@ -106,6 +128,10 @@ final class Covers {
 
     // Downsample before decoding and discard metadata. Only normalized pixels reach the WebView.
     private static boolean store(File target, byte[] bytes) throws IOException {
+        return store(target,bytes,1200);
+    }
+
+    private static boolean store(File target, byte[] bytes, int maxSide) throws IOException {
         BitmapFactory.Options options = new BitmapFactory.Options();
         options.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
@@ -113,7 +139,7 @@ final class Covers {
         if (w<48 || h<64 || w>h*2L || h>w*4L || (long)w*h>100_000_000L) return false;
         options.inJustDecodeBounds = false;
         options.inSampleSize = 1;
-        while (Math.max(w,h)/options.inSampleSize>1200) options.inSampleSize *= 2;
+        while (Math.max(w,h)/options.inSampleSize>maxSide) options.inSampleSize *= 2;
         Bitmap image = BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
         if (image == null) return false;
         File temp = null;

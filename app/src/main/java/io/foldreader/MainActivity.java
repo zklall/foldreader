@@ -74,6 +74,12 @@ public final class MainActivity extends BaseActivity {
     }
 
     private WebResourceResponse serve(String path) throws Exception {
+        if (path.matches("/preview/[0-9]{1,10}/[0-9]{1,2}")) {
+            String[] parts = path.split("/");
+            return new WebResourceResponse("image/jpeg",null,200,"OK",
+                    java.util.Collections.singletonMap("Cache-Control","no-store"),
+                    sourceClient.cover(Integer.parseInt(parts[2]),Integer.parseInt(parts[3])));
+        }
         if (path.matches("/[a-z]+\\.(js|css|html|svg)")) {
             String type = path.endsWith(".svg") ? "image/svg+xml" :
                     path.endsWith(".js") ? "application/javascript" :
@@ -140,6 +146,12 @@ public final class MainActivity extends BaseActivity {
                 else if (query != null && !query.trim().isEmpty()) sourceClient.search(query.trim());
                 else startActivityForResult(new Intent(MainActivity.this, SourceActivity.class), 2);
             });
+        }
+        @JavascriptInterface public void sourceDetails(int batch, int index) {
+            runOnUiThread(() -> sourceClient.details(batch,index));
+        }
+        @JavascriptInterface public void sourceDownload(int batch, int index) {
+            runOnUiThread(() -> sourceClient.download(batch,index));
         }
         @JavascriptInterface public boolean signedIn() { return sourceClient.signedIn(); }
         @JavascriptInterface public void clearSession() {

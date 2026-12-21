@@ -5,7 +5,11 @@ import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.*;
-import java.io.File;
+import java.io.*;
+import java.util.concurrent.atomic.AtomicReferenceArray;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONObject;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Consumer;
@@ -19,6 +23,22 @@ final class SourceClient {
     private final SourceApi api = new SourceApi();
     private volatile int generation;
     private volatile SourceApi.Session temporary;
+    private static final ExecutorService DETAILS = Executors.newSingleThreadExecutor();
+    private volatile Batch batch;
+    private static final class Batch {
+        final int ticket;
+        final AtomicReferenceArray<SourceApi.Book> books;
+        final boolean[] complete;
+        volatile int selected = -1;
+        Batch(int ticket, List<SourceApi.Book> results) {
+            this.ticket = ticket;
+            books = new AtomicReferenceArray<>(results.toArray(new SourceApi.Book[0]));
+            complete = new boolean[results.size()];
+        }
+        boolean valid(int ticket, int index) {
+            return this.ticket == ticket && index >= 0 && index < books.length();
+        }
+    }
     private boolean busy;
     private AlertDialog dialog;
 
@@ -35,7 +55,7 @@ final class SourceClient {
         dialog = null;
     }
 
-    void close() { generation++; dismiss(); }
+    void close() { generation++; batch = null; dismiss(); }
 
     void clear() {
         activity.runOnUiThread(() -> {
@@ -154,7 +174,8 @@ final class SourceClient {
         if (!signedIn()) { login(query); return; }
         int job = ++generation;
         busy = true;
-        activity.toast("正在搜索");
+        batch = null;
+        js.accept("catalog.searching("+job+","+JSONObject.quote(query)+")");
         BaseActivity.IO.execute(() -> {
             try {
                 JSONArray saved = temporary == null ? account.read() : null;
@@ -172,45 +193,70 @@ final class SourceClient {
                     account.save(saved.getString(0),saved.getString(1),session);
                     books = api.search(session,query);
                 }
-                List<SourceApi.Book> results = books;
-                finish(job, () -> showResults(query,results));
+                Batch result = new Batch(job,books);
+                JSONArray rows = new JSONArray();
+                for (SourceApi.Book b : books) rows.put(b.display(false));
+                finish(job, () -> {
+                    batch = result;
+                    js.accept("catalog.results("+job+","+rows+")");
+                });
             } catch (Exception e) { failure(job,e); }
         });
     }
 
     private void failure(int job, Exception e) {
         if (e instanceof SourceApi.Rejected && job == generation) { temporary = null; account.clear(); }
-        finish(job, () -> { js.accept("render()"); activity.error(e); });
+        finish(job, () -> {
+            js.accept("catalog.failed(" + (e instanceof SourceApi.Rejected) + ")");
+            activity.error(e);
+        });
     }
 
-    private void showResults(String query, List<SourceApi.Book> books) {
-        if (books.isEmpty()) { activity.toast("未找到可阅读的版本"); return; }
-        String[] rows = new String[books.size()];
-        for (int i=0;i<books.size();i++) {
-            SourceApi.Book b = books.get(i);
-            rows[i] = b.title + "\n" + b.author + " · " + b.format.toUpperCase(java.util.Locale.ROOT);
-        }
-        dismiss();
-        dialog = new AlertDialog.Builder(activity).setTitle(query)
-                .setItems(rows,(d,index) -> confirm(books.get(index))).setNegativeButton("关闭",null).show();
+    InputStream cover(int ticket, int index) throws IOException {
+        Batch current = batch;
+        if (current == null || !current.valid(ticket,index)) throw new FileNotFoundException();
+        return Covers.preview(current.books.get(index).cover,activity.getCacheDir());
     }
 
-    private void confirm(SourceApi.Book book) {
-        dialog = new AlertDialog.Builder(activity).setTitle(book.title)
-                .setMessage(book.author + " · " + book.format.toUpperCase(java.util.Locale.ROOT))
-                .setNegativeButton("取消",null).setPositiveButton("下载到书架",(d,i) -> download(book)).show();
+    void details(int ticket, int index) {
+        Batch current = batch;
+        if (current == null || !current.valid(ticket,index)) return;
+        current.selected = index;
+        SourceApi.Book book = current.books.get(index);
+        if (current.complete[index]) { showDetails(current,index,book,true); return; }
+        DETAILS.execute(() -> {
+            if (batch != current || current.selected != index) return;
+            try {
+                SourceApi.Book enriched = api.details(session(temporary == null ? account.read() : null),book);
+                activity.runOnUiThread(() -> showDetails(current,index,enriched,true));
+            } catch (Exception e) {
+                // Search metadata remains usable when the optional detail request fails.
+                activity.runOnUiThread(() -> showDetails(current,index,book,false));
+            }
+        });
     }
 
-    private void download(SourceApi.Book book) {
-        if (busy) return;
+    private void showDetails(Batch current,int index,SourceApi.Book book,boolean complete) {
+        if (batch != current || activity.isDestroyed()) return;
+        current.books.set(index,book);
+        current.complete[index] = complete;
+        if (current.selected != index) return;
+        try {
+            js.accept("catalog.details("+current.ticket+","+index+","+book.display(true)+","+complete+")");
+        } catch (org.json.JSONException e) { activity.error(e); }
+    }
+
+    void download(int ticket, int index) {
+        Batch current = batch;
+        if (busy || current == null || !current.valid(ticket,index) || current.selected != index) return;
+        SourceApi.Book book = current.books.get(index);
         int job = ++generation;
         busy = true;
-        activity.toast("正在下载");
         BaseActivity.IO.execute(() -> {
             try {
                 String id = api.download(session(temporary == null ? account.read() : null),book,activity::save);
                 Covers.download(new File(activity.getFilesDir(),id),Collections.singletonList(book.cover),SourceApi.AGENT);
-                finish(job, () -> js.accept("imported()"));
+                finish(job, () -> js.accept("catalog.saved("+ticket+","+index+","+JSONObject.quote(id)+")"));
             } catch (Exception e) { failure(job,e); }
         });
     }

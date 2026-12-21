@@ -48,8 +48,9 @@ public class SourceApiTest {
         SourceApi.Importer importer=(in,name,mime,tags)->Books.add(tmp.getRoot(),in,name,mime,tags,file->0);
         String id=SourceApi.importBody(new ByteArrayInputStream(body.getBytes(UTF_8)),"text/plain",book,importer);
         File saved=new File(tmp.getRoot(),id);
-        assertEquals(body,Files.readString(new File(saved,"part0").toPath()));
-        assertEquals("科幻",new JSONObject(Files.readString(new File(saved,"info").toPath())).getJSONArray("sourceTags").getString(0));
+        assertEquals(body,new String(Files.readAllBytes(new File(saved,"part0").toPath()),UTF_8));
+        String metadata = new String(Files.readAllBytes(new File(saved,"info").toPath()),UTF_8);
+        assertEquals("科幻",new JSONObject(metadata).getJSONArray("sourceTags").getString(0));
         for (String type : new String[]{"text/html","application/json"})
             assertThrows(IOException.class,()->SourceApi.importBody(new ByteArrayInputStream(body.getBytes(UTF_8)),type,book,importer));
     }
@@ -93,5 +94,37 @@ public class SourceApiTest {
                 "{\"success\":0,\"error\":\"Access denied\"}","book/search"));
         assertThrows(SourceApi.Rejected.class,()->SourceApi.response(200,
                 "{\"success\":0,\"error\":\"bad password\"}","user/login"));
+    }
+    @Test public void openingDetailsNeverRequestsAFileOrExposesPrivateFields() throws Exception {
+        List<String> requested = new ArrayList<>();
+        SourceApi api = new SourceApi((host,path,form,session) -> {
+            requested.add(path);
+            assertNull(form);
+            return new JSONObject("""
+                {"book":{"id":8,"title":"暮色","description":"<p>简介</p><script>ignored()</script>",
+                         "publisher":"文艺出版社","year":2021,"pages":328,"language":"Chinese",
+                         "tags":["文学","随笔"],"cover":"https://images.example.invalid/a.jpg"}}
+                """);
+        });
+        SourceApi.Book item = new SourceApi.Book(new JSONObject("""
+                {"id":8,"hash":"privatehash","title":"暮色","extension":"epub","author":"李明",
+                 "filesizeString":"1.5 MB","categories":[{"name":"文学"}]}
+                """));
+        SourceApi.Session session = new SourceApi.Session(HOST,"42","example_key_9876");
+        SourceApi.Book enriched = api.details(session,item);
+        assertEquals(Collections.singletonList("book/8/privatehash"),requested);
+        JSONObject display = enriched.display(true);
+        assertEquals("简介",display.getString("description"));
+        assertEquals("李明", display.getString("author"));
+        assertEquals("1.5 MB", display.getString("size"));
+        assertEquals("328",display.getString("pages"));
+        assertEquals("EPUB",display.getString("format"));
+        assertEquals(Arrays.asList("文学","随笔"),enriched.tags);
+        assertTrue(display.getBoolean("cover"));
+        assertFalse(display.toString().contains("images.example.invalid"));
+        assertFalse(display.toString().contains("privatehash"));
+        assertFalse(item.display(false).has("description"));
+        SourceApi wrong = new SourceApi((h,p,f,t) -> new JSONObject().put("book",new JSONObject().put("id",9)));
+        assertThrows(IOException.class, () -> wrong.details(session,item));
     }
 }

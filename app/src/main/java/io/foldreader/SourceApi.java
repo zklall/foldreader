@@ -102,23 +102,57 @@ final class SourceApi {
 
     static final class Book {
         final String id, hash, title, author, format, cover;
+        final String publisher, year, language, size, pages, isbn, description;
         final List<String> tags = new ArrayList<>();
-        Book(JSONObject item) {
-            id = item.optString("id");
-            hash = item.optString("hash");
-            title = item.optString("title","").trim();
-            author = item.optString("author","");
-            format = item.optString("extension").toLowerCase(Locale.ROOT);
-            cover = item.optString("cover");
-            for (String name : new String[]{"tags","categories","subjects"}) {
+
+        Book(JSONObject item) { this(item,null); }
+
+        private static String value(JSONObject obj, String fallback, String... fields) {
+            for (String field : fields) {
+                Object raw = obj.opt(field);
+                if (!(raw instanceof String || raw instanceof Number)) continue;
+                String text = raw.toString().trim();
+                if (!text.isEmpty() && !"null".equalsIgnoreCase(text)) return text;
+            }
+            return fallback;
+        }
+
+        Book(JSONObject item, Book original) {
+            id = original == null ? value(item,"","id") : original.id;
+            hash = original == null ? value(item,"","hash") : original.hash;
+            format = original == null ? value(item,"","extension").toLowerCase(Locale.ROOT) : original.format;
+            title = value(item, original == null ? "" : original.title, "title");
+            author = value(item, original == null ? "" : original.author, "author");
+            cover = value(item, original == null ? "" : original.cover, "cover","coverUrl");
+            publisher = value(item, original == null ? "" : original.publisher, "publisher");
+            year = value(item, original == null ? "" : original.year, "year");
+            language = value(item, original == null ? "" : original.language, "language");
+            size = value(item, original == null ? "" : original.size, "filesizeString","filesize","fileSize");
+            pages = value(item, original == null ? "" : original.pages, "pages","pagesTotal");
+            isbn = value(item, original == null ? "" : original.isbn, "isbn","isbn13","isbn10");
+            String html = value(item, "", "description","annotation","summary");
+            description = html.isEmpty() ? (original == null ? "" : original.description)
+                    : Jsoup.parseBodyFragment(html).body().wholeText().trim();
+            if (original != null) tags.addAll(original.tags);
+            for (String name : new String[]{"tags","categories","subjects","terms"}) {
                 JSONArray list = item.optJSONArray(name);
                 if (list == null) continue;
                 for (int i=0; i<list.length() && tags.size()<32; i++) {
-                    String tag = list.optJSONObject(i) != null ? list.optJSONObject(i).optString("name")
-                            : list.optString(i,"");
+                    String tag = list.optJSONObject(i) != null ? value(list.optJSONObject(i),"","name","title")
+                            : list.opt(i) instanceof String ? list.optString(i,"").trim() : "";
                     if (!tag.isEmpty() && tag.length() <= 80 && !tags.contains(tag)) tags.add(tag);
                 }
             }
+        }
+
+        // Only presentation fields cross into the local reader. Keep IDs, hashes and URLs native.
+        JSONObject display(boolean detail) throws JSONException {
+            JSONObject data = new JSONObject().put("title",title).put("author",author)
+                    .put("format",format.toUpperCase(Locale.ROOT)).put("cover",!cover.isEmpty())
+                    .put("year",year).put("publisher",publisher).put("size",size).put("language",language);
+            if (detail) data.put("tags",new JSONArray(tags)).put("pages",pages).put("isbn",isbn)
+                    .put("description",description.substring(0,Math.min(description.length(),12000)));
+            return data;
         }
         boolean supported() {
             return id.matches("[1-9][0-9]{0,19}") && hash.matches("[A-Za-z0-9_-]{1,128}")
@@ -140,6 +174,14 @@ final class SourceApi {
             if (b.supported()) books.add(b);
         }
         return books;
+    }
+
+    Book details(Session session, Book book) throws Exception {
+        if (!book.supported()) throw new IOException("书籍信息异常");
+        JSONObject item = transport.call(session.host, "book/" + book.id + "/" + book.hash,
+                null,session).getJSONObject("book");
+        if (item.has("id") && !book.id.equals(item.optString("id"))) throw new IOException("版本不匹配");
+        return new Book(item,book);
     }
 
     String file(Session session, Book book) throws Exception {

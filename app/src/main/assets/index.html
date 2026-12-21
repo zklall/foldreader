@@ -5,11 +5,13 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <title>折页</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="catalog.css">
 </head><body>
 <main id="app"></main>
 <nav id="nav" aria-label="主导航"></nav>
+<section id="catalog" hidden aria-label="书源搜索"></section>
 <section id="reader" hidden></section>
 <div id="shade" hidden><section id="sheet" role="dialog" aria-labelledby="sheet-title" aria-modal="true"></section></div>
 <div id="toast" role="status" hidden></div>
-<script src="icons.js"></script><script src="app.js"></script><script src="read.js"></script>
+<script src="icons.js"></script><script src="app.js"></script><script src="catalog.js"></script><script src="read.js"></script>
 </body></html>

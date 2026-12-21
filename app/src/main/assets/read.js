@@ -7,6 +7,7 @@ const paired=index=>index-index%spread
 const physicalTurn=step=>turn(reversed()?-step:step)
 function fold(rect){
   hinge=rect?.map(x=>Math.round(x/devicePixelRatio))
+  catalog.layout(hinge)
   if(current)resizeReader()
 }
 function closeBook(){
