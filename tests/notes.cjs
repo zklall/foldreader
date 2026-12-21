@@ -1,12 +1,18 @@
 const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
 const assets=__dirname+'/../app/src/main/assets/'
-const story='夜渡\n船离开北岸时，雨刚停。艄公①撑着一支竹篙，顺着潮水往下游去。\n'+
+const picture='\n[[image0]]\n'
+const story='夜渡\n第一处‘’，第二处‘'+picture+'’，原本留空‘’。\n船离开北岸时，雨刚停。艄公①撑着一支竹篙，顺着潮水往下游去。\n'+
   '夜色渐浓，渡口的灯一盏接一盏亮了起来。水面泛着粼粼的光。'.repeat(16)+
-  '小船已过白沙洲[2]。'+'岸边的芦苇随风起伏，远处传来汽笛声。'.repeat(300)
+  '小船已过白沙洲[2]。画有一叶'+picture+'，'+'岸边的芦苇随风起伏，远处传来汽笛声。'.repeat(300)
 const notes=[
   {mark:'①',at:story.indexOf('①'),text:'艄公，指掌舵或驾驶船只的人。'},
   {mark:'[2]',at:story.indexOf('[2]'),text:'<img src=x>白沙洲，江中的沙洲。'.repeat(50)}
+]
+const glyphs=[
+  {at:story.indexOf('’'),mark:'',glyph:'姦'},
+  {at:story.indexOf(picture),mark:picture,glyph:'姦'},
+  {at:story.lastIndexOf(picture),mark:picture,glyph:'',image:'image0'}
 ]
 const book={id:'a'.repeat(64),title:'夜航',format:'EPUB',length:story.length,chapters:[{name:'夜渡',start:0,size:story.length}]}
 ;(async()=>{
@@ -19,7 +25,8 @@ const book={id:'a'.repeat(64),title:'夜航',format:'EPUB',length:story.length,c
     await p.route('**/*',r=>{
       const url=new URL(r.request().url())
       if(url.host!=='reader.invalid')return r.abort()
-      if(url.pathname.endsWith('/notes'))return r.fulfill({json:notes})
+      if(url.pathname.endsWith('/notes'))return r.fulfill({json:[...notes,...glyphs]})
+      if(url.pathname.endsWith('/image0'))return r.fulfill({path:assets+'boat.svg'})
       if(url.pathname.endsWith('/part0'))return r.fulfill({body:story})
       return r.fulfill({path:assets+url.pathname.slice(1)})
     })
@@ -48,6 +55,12 @@ const book={id:'a'.repeat(64),title:'夜航',format:'EPUB',length:story.length,c
     await p.goto('https://reader.invalid/index.html')
     await open()
     await click('immersive')
+    assert.equal(await p.locator('#flow p').nth(1).textContent(),'第一处‘姦’，第二处‘姦’，原本留空‘’。')
+    assert.equal(await p.locator('#flow p').nth(2).getAttribute('data-offset'),String(story.indexOf('船离开')))
+    const image=p.locator('#flow .inline-glyph')
+    assert.equal(await image.count(),1)
+    assert.equal(await image.evaluate(i=>i.getBoundingClientRect().width),19)
+    assert.equal(await p.locator('#flow .note-ref').count(),2)
     const first=await snapshot()
     await tapRef(0)
     await snap('note')

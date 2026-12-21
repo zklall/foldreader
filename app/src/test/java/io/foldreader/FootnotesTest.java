@@ -32,6 +32,8 @@ public class FootnotesTest {
             entry(out,"OPS/intro.xhtml","<p>序</p>");
             entry(out,"OPS/text/ch.xhtml",body);
             entry(out,"OPS/pin.png","image");
+            entry(out,"OPS/glyph.svg","<svg><text>姦</text></svg>");
+            entry(out,"OPS/chart.svg","<svg><text>甲</text><text>乙</text></svg>");
             entry(out,"OPS/注 释.xhtml","""
                 <ol><li id="fn2"><a href="text/ch.xhtml#ref" role="doc-backlink">↩</a>
                   <strong>潮汐</strong>：海水涨落。<script>danger()</script></li>
@@ -56,7 +58,7 @@ public class FootnotesTest {
             """);
         String before=read(dir,"info"), raw=read(dir,"part0")+read(dir,"part1");
         assertEquals(new JSONObject(before).getInt("length"),raw.length());
-        String index=read(dir,"notes");
+        String index=read(dir,"annotations");
         JSONArray notes=new JSONArray(index);
         assertEquals(index,3,notes.length());
         assertEquals("夜晚。",notes.getJSONObject(0).getString("text"));
@@ -67,7 +69,7 @@ public class FootnotesTest {
             JSONObject n=notes.getJSONObject(i);
             assertTrue(raw.startsWith(n.getString("mark"),n.getInt("at")));
         }
-        Files.delete(new File(dir,"notes").toPath());
+        Files.move(new File(dir,"annotations").toPath(),new File(dir,"notes").toPath());
         try (InputStream upgraded=Books.notes(dir)) {
             assertEquals(index,new String(upgraded.readAllBytes(),UTF_8));
         }
@@ -81,12 +83,69 @@ public class FootnotesTest {
             <a href="https://example.org/x#fn2">[2]</a>
             <a href="bad%#note1">[3]</a></p><h2 id="chapter">下一章</h2>
             """);
-        assertEquals("[]",read(dir,"notes"));
+        assertEquals("[]",read(dir,"annotations"));
         assertTrue(read(dir,"part1").contains("①"));
     }
 
     @Test public void offsetsCountEarlierFragments() throws Exception {
         File dir=book("<p>"+"字".repeat(17000)+"<sup><a href='#fn1'>1</a></sup></p><p id='fn1'>解释</p>");
-        assertEquals(17001,new JSONArray(read(dir,"notes")).getJSONObject(0).getInt("at"));
+        assertEquals(17001,new JSONArray(read(dir,"annotations")).getJSONObject(0).getInt("at"));
+    }
+
+    @Test public void restoresOnlyExplicitGlyphsAndKeepsOldOffsets() throws Exception {
+        File dir=book("""
+            <p>原文姦，字符引用&#x59E6;。空引号‘’。</p>
+            <p>第一处‘<img src='../glyph.svg'/>’，第二处‘<object>姦</object>’。</p>
+            <p>第三处‘<img src='../pin.png' alt='姦'/>’<a href='#fn1'>①</a>。</p>
+            <p>第四处‘<img alt='姦' src='missing.jpg'/>’，第五处‘<img src='../pin.png'/>’。</p>
+            <p>第六处<img alt='𠀀' src='missing.svg'/></p>
+            <p>插图</p><img src='../pin.png' alt='图'/><p id='fn1'>说明。</p>
+            """);
+        String before=read(dir,"info"), raw=read(dir,"part0")+read(dir,"part1");
+        assertTrue(raw.contains("原文姦，字符引用姦。空引号‘’。"));
+        assertTrue(raw.contains("第一处‘’，第二处‘’。"));
+        String index=read(dir,"annotations");
+        JSONArray refs=new JSONArray(index);
+        assertEquals(index,7,refs.length());
+        assertEquals(raw.indexOf('①'),refs.getJSONObject(0).getInt("at"));
+        StringBuilder display=new StringBuilder(raw);
+        for(int i=refs.length()-1;i>0;i--){
+            JSONObject item=refs.getJSONObject(i);
+            int at=item.getInt("at");
+            String mark=item.getString("mark");
+            assertTrue(raw.startsWith(mark,at));
+            display.replace(at,at+mark.length(),item.has("image")?item.getString("image"):item.getString("glyph"));
+        }
+        assertTrue(display.toString(),display.toString().contains("第一处‘姦’，第二处‘姦’。"));
+        assertTrue(display.toString(),display.toString().contains("第三处‘姦’①。"));
+        assertTrue(display.toString(),display.toString().contains("第四处‘姦’，第五处‘image0’。"));
+        assertTrue(display.toString().contains("第六处𠀀"));
+        Files.write(new File(dir,"notes").toPath(),"[]".getBytes(UTF_8));
+        Files.delete(new File(dir,"annotations").toPath());
+        try (InputStream upgraded=Books.notes(dir)) {
+            assertEquals(index,new String(upgraded.readAllBytes(),UTF_8));
+        }
+        assertEquals(before,read(dir,"info"));
+        assertEquals(raw,read(dir,"part0")+read(dir,"part1"));
+    }
+
+    @Test public void objectFallbackAndRepeatedLocalVectors() throws Exception {
+        File dir=book("""
+            <p>‘<object data='../glyph.svg'></object>’‘<img src='../glyph.svg'/>’
+            ‘<object><img alt='姦'/></object>’‘<img src='../chart.svg'/>’</p>
+            """);
+        JSONArray refs=new JSONArray(read(dir,"annotations"));
+        assertEquals(3,refs.length());
+        for (int i=0; i<refs.length(); i++) assertEquals("姦",refs.getJSONObject(i).getString("glyph"));
+    }
+
+    @Test public void missingOriginalKeepsOldNotes() throws Exception {
+        File dir=book("<p>测试<a href='#fn1'>①</a></p><p id='fn1'>说明。</p>");
+        String index=read(dir,"annotations");
+        Files.move(new File(dir,"annotations").toPath(),new File(dir,"notes").toPath());
+        Files.delete(new File(dir,"source").toPath());
+        try (InputStream fallback=Books.notes(dir)) {
+            assertEquals(index,new String(fallback.readAllBytes(),UTF_8));
+        }
     }
 }

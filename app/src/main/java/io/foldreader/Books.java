@@ -196,26 +196,62 @@ final class Books {
         return false;
     }
 
+    // Parse only text in local SVGs. Never pass book-supplied SVG markup to the reader.
+    private String svgCharacter(ZipFile zip, String file, Map<String,String> cache) {
+        if (cache.containsKey(file)) return cache.get(file);
+        if (cache.size()>=10000) return "";
+        String value = "";
+        try {
+            Document doc = Jsoup.parse(decode(read(zip,file,128*1024)), "", Parser.xmlParser());
+            Element svg = doc.selectFirst("svg");
+            if (svg!=null) {
+                value = Glyphs.character(svg);
+                if (value.isEmpty() && svg.select("text").size()==1)
+                    value = Glyphs.character(svg.selectFirst("text"));
+            }
+        } catch (IOException ignored) { /* optional image */ }
+        cache.put(file,value);
+        return value;
+    }
+
     private Document page(ZipFile zip, String file) throws IOException {
         Document doc = Jsoup.parse(decode(read(zip,file,4*MB)));
-        doc.select("script,style,iframe,object,noscript").remove();
+        doc.select("script,style,iframe,noscript").remove();
+        for (Element obj : doc.select("object")) {
+            String fallback = Glyphs.character(obj);
+            String data = obj.attr("data");
+            if (fallback.isEmpty() && obj.selectFirst("img")!=null)
+                fallback = Glyphs.character(obj.selectFirst("img"));
+            if (!fallback.isEmpty()) obj.replaceWith(new Element("img").attr("alt",fallback));
+            else if (data.matches("(?i).+\\.svg")) obj.replaceWith(new Element("img").attr("src",data));
+            else obj.remove();
+        }
         return doc;
     }
 
-    // Older installations have the original EPUB but no index. Reuse the same extraction
-    // rules without rewriting any chapters, artwork, metadata or reader offsets.
+    // v1.9 and earlier have only a notes file. Rebuild the combined index once from
+    // the local original, keeping the previous notes as a fallback on failure.
     static synchronized InputStream notes(File dir) throws Exception {
-        File index = new File(dir,"notes");
+        File index = new File(dir,"annotations");
         if (!index.isFile()) {
             JSONObject info = new JSONObject(new String(Files.readAllBytes(new File(dir,"info").toPath()), UTF_8));
             if (!"EPUB".equals(info.optString("format"))) throw new IOException();
-            new Books(dir).epub(new File(dir,"source"),info,true);
+            try {
+                new Books(dir).epub(new File(dir,"source"),info,true);
+            } catch (Exception error) {
+                File legacy = new File(dir,"notes");
+                if (legacy.isFile()) return new FileInputStream(legacy);
+                throw error;
+            }
         }
         return new FileInputStream(index);
     }
 
     private void epub(File original, JSONObject meta, boolean indexOnly) throws Exception {
         Footnotes notes = new Footnotes();
+        JSONArray glyphs = new JSONArray();
+        Books vectors = new Books(dir); // Keep optional glyphs out of the original extraction budget.
+        Map<String,String> svgCache = new HashMap<>();
         try (ZipFile zip = new ZipFile(original)) {
             String opf = xml(zip, "META-INF/container.xml").select("rootfile").attr("full-path");
             Document manifest = xml(zip, opf);
@@ -238,34 +274,45 @@ final class Books {
                 String label = doc.select("h1,h2,h3").first() == null ? doc.title() :
                         doc.select("h1,h2,h3").first().text();
                 if (label.isEmpty()) label = "第 " + (chapters.length() + 1) + " 节";
+                Glyphs inline = new Glyphs();
                 for (Element img : doc.select("img,image")) {
+                    String key = null;
+                    String character = Glyphs.character(img);
                     try {
-                        String src = path(file, img.hasAttr("src") ? img.attr("src") : img.attr("xlink:href"));
-                        if (!src.matches("(?i).+\\.(png|jpg|jpeg|webp|gif)")) continue;
-                        if (!images.containsKey(src)) {
-                            String key = "image" + images.size();
-                            byte[] bytes = read(zip,src,8*MB);
-                            if (!indexOnly) Files.write(new File(dir,key).toPath(), bytes);
-                            images.put(src,key);
+                        String link = img.hasAttr("src") ? img.attr("src") : img.attr("xlink:href");
+                        String src = path(file,link);
+                        if (src.matches("(?i).+\\.(png|jpg|jpeg|webp|gif)")) {
+                            key = images.get(src);
+                            if (key==null) {
+                                String name = "image" + images.size();
+                                byte[] bytes = read(zip,src,8*MB);
+                                if (!indexOnly) Files.write(new File(dir,name).toPath(), bytes);
+                                images.put(src,name);
+                                key = name;
+                            }
+                        } else if (character.isEmpty() && src.matches("(?i).+\\.svg")) {
+                            character = vectors.svgCharacter(zip,src,svgCache);
                         }
-                        img.before(new org.jsoup.nodes.TextNode("\n[[" + images.get(src) + "]]\n"));
-                    } catch (IllegalArgumentException | IOException ignored) { /* keep the text */ }
+                    } catch (IllegalArgumentException | IOException ignored) { /* use the fallback text */ }
+                    if (img.closest("body")!=null) inline.add(img,key,character);
                 }
                 for (Element block : doc.select("br,p,div,li,blockquote,h1,h2,h3,h4,tr"))
                     block.after(new org.jsoup.nodes.TextNode("\n"));
                 String text = Footnotes.plain(doc.body());
+                inline.collect(doc.body(),total,text,glyphs);
                 notes.collect(file,doc.body(),total,text);
                 if (indexOnly) total+=text.length();
                 else chapter(label,text);
             }
             try {
                 Books targets = new Books(dir); // Separate extraction budget for linked note pages.
-                JSONArray index = indexOnly && total!=meta.optInt("length") ? new JSONArray()
-                        : notes.resolve(file->targets.page(zip,file));
+                if (indexOnly && total!=meta.optInt("length")) throw new IOException("EPUB 正文长度不匹配");
+                JSONArray index = notes.resolve(file->targets.page(zip,file));
+                for (int i=0; i<glyphs.length(); i++) index.put(glyphs.get(i));
                 File temp = File.createTempFile("notes-", ".tmp", dir);
                 try {
                     Files.write(temp.toPath(),index.toString().getBytes(UTF_8));
-                    Files.move(temp.toPath(),new File(dir,"notes").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    Files.move(temp.toPath(),new File(dir,"annotations").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
                 } finally { temp.delete(); }
             } catch (Exception e) {
                 if (indexOnly) throw e; // A missing optional index must not block a new import.

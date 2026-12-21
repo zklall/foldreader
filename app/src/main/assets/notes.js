@@ -5,8 +5,45 @@ async function readNotes(book){
   try{
     const response=await fetch('/'+book.id+'/notes')
     const refs=response.ok?await response.json():[]
-    return Array.isArray(refs)?refs:[]
+    if(!Array.isArray(refs))return []
+    // An inserted character can share a source offset with the following note.
+    return refs.sort((a,b)=>a.at-b.at || Number(!!b.after)-Number(!!a.after) ||
+      Number('glyph' in b)-Number('glyph' in a))
   }catch{ return [] }
+}
+// Keep positions in the original UTF-16 text. Only the display string changes.
+function restoreGlyphs(raw,offset,refs){
+  const notes=[],changes=[]
+  let cursor=0,text=''
+  for(const ref of refs){
+    const at=ref.at-offset
+    if(at<cursor||!raw.startsWith(ref.mark,at))continue
+    const display=offset+text.length+at-cursor
+    if(!('glyph' in ref)){
+      notes.push({...ref,at:display})
+      continue
+    }
+    const glyph=ref.glyph||'\uFFFC'
+    if(!ref.glyph){
+      if(!/^image[0-9]+$/.test(ref.image))continue
+      notes.push({at:display,mark:glyph,image:ref.image})
+    }
+    text+=raw.slice(cursor,at)+glyph
+    cursor=at+ref.mark.length
+    changes.push({display,end:offset+text.length,source:ref.at,shift:cursor-text.length})
+  }
+  const source=pos=>{
+    let lo=0,hi=changes.length
+    while(lo<hi){
+      const mid=(lo+hi)>>1
+      if(changes[mid].display<=pos)lo=mid+1
+      else hi=mid
+    }
+    if(!lo)return pos
+    const c=changes[lo-1]
+    return pos<c.end?c.source:pos+c.shift
+  }
+  return {text:text+raw.slice(cursor),notes,source}
 }
 function appendText(p,line,offset,refs){
   let start=0
@@ -14,6 +51,15 @@ function appendText(p,line,offset,refs){
     const at=note.at-offset
     if(at<start||!line.startsWith(note.mark,at))continue
     if(at>start)p.append(line.slice(start,at))
+    if(note.image){
+      const img=document.createElement('img')
+      img.className='inline-glyph'
+      img.alt='□'
+      img.src='/'+current.id+'/'+note.image
+      p.append(img)
+      start=at+note.mark.length
+      continue
+    }
     const button=document.createElement('button')
     button.className='note-ref'
     button.textContent=note.mark.startsWith('[[image')?'注':note.mark

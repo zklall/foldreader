@@ -221,6 +221,8 @@ details[open] .next{transform:rotate(90deg)}
 #flow p{margin:0 0 .6em;text-indent:2em;orphans:1;widows:1}
 #flow h2{font-size:1.3em;text-align:center;margin:0 0 1em;break-after:avoid}
 #flow img{display:block;width:100%;height:48vh;max-height:100%;object-fit:contain;break-inside:avoid}
+#flow img.inline-glyph{display:inline-block;width:1em;height:1em;vertical-align:-.12em;text-indent:0}
+#reader[data-theme=night] #flow img.inline-glyph{filter:invert(1)}
 #flow.pdf{display:grid;grid-template-columns:1fr;gap:var(--gap);grid-template-rows:100%}
 .spread #flow.pdf{grid-template-columns:repeat(2,minmax(0,1fr))}
 #flow.pdf img{height:100%}

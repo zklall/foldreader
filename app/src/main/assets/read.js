@@ -234,17 +234,22 @@ async function load(pos,fromEnd=false){
   const list=groups(b.chapters)
   group=list.find(g=>pos>=g.start&&pos<g.start+g.size)||list[0]
   try{
-    const [notes]=await Promise.all([bookNotes,loadTypeface()])
+    const [annotations]=await Promise.all([bookNotes,loadTypeface()])
     if(request!==version)return
     reader.dataset.face=typeface()
-    let cursor=0
-    while(cursor<notes.length&&notes[cursor].at<group.start)cursor++
+    let next=0
+    const before=end=>next<annotations.length&&annotations[next].at-(annotations[next].after?1:0)<end
+    while(before(group.start))next++
     for(const part of group.parts){
       const i=b.chapters.indexOf(part)
       const r=await fetch(`/${b.id}/part${i}`)
       if(!r.ok)throw Error()
-      const text=await r.text()
+      const raw=await r.text()
       if(request!==version)return
+      const firstRef=next
+      while(before(part.start+part.size))next++
+      const {text,notes,source}=restoreGlyphs(raw,part.start,annotations.slice(firstRef,next))
+      let cursor=0
       const section=document.createElement('section')
       if(part.name!==b.chapters[i-1]?.name&&part.name!==b.title&&!text.startsWith(part.name)){
         const title=document.createElement('h2')
@@ -267,7 +272,9 @@ async function load(pos,fromEnd=false){
           p.append(img)
         } else p.textContent=line.trim()
         if(p.textContent||p.firstChild){
-          p.dataset.offset=offset
+          const start=offset+line.length-line.trimStart().length
+          p.dataset.offset=source(start)
+          p.sourceAt=index=>source(start+index)
           section.append(p)
         }
         offset+=line.length+1
@@ -318,6 +325,10 @@ function paginate(pos){
     const runs=[]
     let length=0
     for(const child of p.childNodes){
+      if(child.nodeName==='IMG'){
+        runs.push({node:child,start:length++,image:true})
+        continue
+      }
       const node=child.nodeType===Node.TEXT_NODE?child:child.firstChild
       if(!node?.length)continue
       runs.push({node,start:length})
@@ -327,13 +338,14 @@ function paginate(pos){
       let lo=0,hi=length
       while(lo<hi){
         const mid=(lo+hi)>>1
-        const run=runs.find(r=>mid<r.start+r.node.length)
+        const run=runs.find(r=>mid<r.start+(r.image?1:r.node.length))
         const index=mid-run.start
-        range.setStart(run.node,index);range.setEnd(run.node,index+1)
+        if(run.image)range.selectNode(run.node)
+        else{range.setStart(run.node,index);range.setEnd(run.node,index+1)}
         if(column(range.getBoundingClientRect())<col)lo=mid+1
         else hi=mid
       }
-      turns[col]=start+lo
+      turns[col]=p.sourceAt(lo)
     }
   }
   page=paired(Math.max(0,turns.filter(x=>x<=pos).length-1))
