@@ -1,6 +1,7 @@
 <resources>
     <style name="BaseTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
+        <item name="android:alertDialogTheme">@style/InkDialog</item>
         <item name="android:colorAccent">#23584E</item>
         <item name="android:windowBackground">#FAF9F4</item>
         <item name="android:windowLightStatusBar">true</item>
@@ -8,4 +9,18 @@
         <item name="android:navigationBarColor">#184F48</item>
     </style>
     <style name="AppTheme" parent="BaseTheme" />
+    <style name="InkDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_paper</item>
+        <item name="android:fontFamily">serif</item>
+        <item name="android:textColorPrimary">#202B28</item>
+        <item name="android:colorAccent">#23584E</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/InkAction</item>
+    </style>
+    <style name="InkAction" parent="@android:style/Widget.Material.Button.Borderless">
+        <item name="android:background">@drawable/action_ink</item>
+        <item name="android:textColor">#FFFDF4</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingHorizontal">18dp</item>
+        <item name="android:fontFamily">serif</item>
+    </style>
 </resources>

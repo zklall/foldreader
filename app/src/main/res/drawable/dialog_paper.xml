@@ -1,0 +1,14 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="16dp">
+    <layer-list>
+        <item><shape><solid android:color="#FAF9F4" /></shape></item>
+        <item android:height="3dp" android:gravity="top">
+            <shape><solid android:color="#23584E" /></shape>
+        </item>
+        <item android:height="1dp" android:gravity="top" android:top="6dp">
+            <shape><solid android:color="#CED8CA" /></shape>
+        </item>
+        <item android:height="1dp" android:gravity="bottom">
+            <shape><solid android:color="#23584E" /></shape>
+        </item>
+    </layer-list>
+</inset>

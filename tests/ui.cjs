@@ -23,7 +23,10 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
  page.setDefaultTimeout(6000)
  const errors=[]
  page.on('pageerror',e=>{errors.push(e);console.log(e)})
- page.on('console',e=>console.log(e.text()))
+ page.on('console',e=>{
+   if(e.type()==='error' && e.text().includes('<path>'))errors.push(e.text())
+   console.log(e.text())
+ })
  await page.route('https://reader.invalid/**',r=>{
   const path=new URL(r.request().url()).pathname
   if(path.startsWith('/book/')||path==='/search')return r.fulfill({contentType:'text/html',body:'<html lang="zh"><body></body></html>'})
@@ -57,13 +60,22 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
    const missing=await page.locator('button:visible').evaluateAll(buttons=>buttons.filter(
     b=>!b.textContent.trim()&&!b.getAttribute('aria-label')).map(b=>b.outerHTML))
    assert.deepEqual(missing,[],name+' has unnamed buttons')
-   assert.equal(await page.locator('path[d="undefined"]').count(),0)
+   const emptyIcons=await page.locator('svg.i:visible').evaluateAll(icons=>icons.filter(svg=>{
+     const box=svg.getBBox()
+     return !box.width || !box.height || !svg.querySelector('path[d]')
+   }).map(svg=>svg.getAttribute('class')))
+   assert.deepEqual(emptyIcons,[],name+' has empty icons')
    assert(await width(),name+' has horizontal overflow')
    if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+name+'.png'})
  }
  const evalPage=s=>page.evaluate(s)
  await page.goto('https://reader.invalid/index.html')
  await snap('empty')
+ await page.evaluate(()=>Promise.all(['seal','wash','brush'].map(name=>{
+   const image=new Image()
+   image.src=name+'.svg'
+   return image.decode()
+ })))
  assert.equal(await page.locator('article,.hero,#chips').count(),0)
  await click('pick')
  assert(await evalPage('picked'))
@@ -185,6 +197,7 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
  console.log('page offsets',await evalPage('turns'),pos)
  assert(pos>0)
  await click('bookmark')
+ assert.equal(await page.getAttribute('[data-act=bookmark]','aria-pressed'),'true')
  await page.setViewportSize({width:822,height:800})
  await evalPage('fold([402,0,420,800])')
  await page.locator('#toast').waitFor({state:'hidden',timeout:4000})
@@ -233,7 +246,12 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
  await click('jump')
  assert.equal(await evalPage('position'),pos)
  assert.equal(await evalPage('reversed()'),true)
- await click('settings');await page.click('[data-order=ltr]')
+ await click('settings')
+ await snap('nightSettings')
+ await page.click('[data-order=ltr]')
+ await click('toc')
+ await snap('toc')
+ await click('dismiss')
  await click('marks');await page.click('#sheet [data-act=unmark]');await click('dismiss')
  assert.equal(await evalPage('info(current).marks.length'),0)
  await click('leave')

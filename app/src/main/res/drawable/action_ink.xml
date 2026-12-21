@@ -1,0 +1,13 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="3dp">
+    <ripple android:color="#44FFFDF4">
+        <item>
+            <vector android:width="80dp" android:height="42dp"
+                android:viewportWidth="80" android:viewportHeight="42">
+                <path android:fillColor="#883B7062"
+                    android:pathData="M2,4 Q44,0 78,2 L79,38 6,41Z M16,42 L76,38 60,41Z" />
+                <path android:fillColor="#23584E"
+                    android:pathData="M3,5 Q40,2 76,3 L79,8 77,10 79,13 78,25 80,27 78,28 79,36 71,37 77,38 26,39 4,40 1,36 2,25 0,22 2,21 1,10Z" />
+            </vector>
+        </item>
+    </ripple>
+</inset>

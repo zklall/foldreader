@@ -4,13 +4,13 @@
 .catalog-tools{padding:14px var(--pad) 0;box-shadow:0 1px 0 var(--line);z-index:1}
 .catalog-tools .row{gap:5px}
 .catalog-tools .row>.icon,.info-heading .icon{margin-left:-12px}
-.catalog-tools form{min-width:0;flex:1;padding-block:0;min-height:46px;border-radius:24px;padding-right:2px}
+.catalog-tools form{min-width:0;flex:1;padding-block:0;min-height:46px;padding-right:2px}
 .catalog-tools form .icon{color:var(--pine)}
 .formats{display:flex;gap:clamp(9px,4vw,20px);overflow:auto;scrollbar-width:none}
 .formats:not(:empty){padding-top:7px}
 .formats button{display:flex;align-items:center;gap:5px;min-height:46px;color:var(--muted);position:relative;font-size:14px;flex:none}
 .formats button[aria-pressed=true]{font-weight:650;color:var(--pine)}
-.formats button[aria-pressed=true]:after{content:'';height:3px;background:var(--pine);border-radius:2px;position:absolute;inset:auto 12% 0}
+.formats button[aria-pressed=true]:after{height:4px;background:var(--seal);inset:auto 2% 0}
 .formats span{font-size:11px;font-weight:400;opacity:.85;font-variant-numeric:tabular-nums}
 .editions,.info-scroll{flex:1;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .editions{padding:0 var(--pad) 20px}
@@ -23,7 +23,7 @@
 .record small{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .record small:empty,.edition-hero small:empty{display:none}
 .binding{margin-top:5px;display:flex;align-items:center;flex-wrap:wrap;gap:5px 9px;font-size:12px;color:var(--muted)}
-.binding b{font-size:10px;letter-spacing:.04em;color:var(--pine);background:var(--jade);padding:2px 6px;border-radius:4px}
+.binding b{font-size:10px;letter-spacing:.04em;color:var(--pine);background:var(--jade);padding:2px 6px;border:1px solid #c8d8cb}
 .binding em{font-style:normal;color:var(--pine);display:flex;align-items:center;gap:3px}
 .binding .check{width:14px;height:14px}
 .edition>.next{width:17px;color:#83918c;margin-left:-10px}
@@ -43,9 +43,8 @@
 .book-info dt{font-size:12px;color:var(--muted)}
 .book-info dd{font-size:14px;margin:3px 0 0;font-weight:600}
 .subjects{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:21px}
-.subjects span{padding:4px 11px;color:var(--pine);background:var(--jade);font-size:13px;border-radius:20px;max-width:100%}
+.subjects span{padding:4px 11px;color:var(--pine);background:var(--jade);font-size:13px;border-left:2px solid var(--pine);max-width:100%}
 .book-info h3{display:flex;align-items:center;gap:9px;font:700 18px var(--serif)}
-.book-info h3:before{content:'';width:4px;height:16px;border-radius:2px;background:var(--seal)}
 .synopsis{white-space:pre-line;font-size:15px;color:#36443e;line-height:1.95;margin:10px 0}
 .isbn,.fetching{display:block;font-size:13px;color:var(--muted);margin:14px 0}
 .reload{display:flex;align-items:center;gap:7px;min-height:44px;color:var(--pine);font-size:14px}
@@ -61,7 +60,7 @@
   .book-info{grid-column:3}
   .info-heading{padding-block:22px 4px;justify-content:center}
   .info-heading button{display:none}
-  .edition[aria-pressed=true]{background:var(--jade);border-radius:10px;box-shadow:12px 0 var(--jade),-12px 0 var(--jade);border-bottom-color:transparent}
+  .edition[aria-pressed=true]{background:var(--jade);box-shadow:12px 0 var(--jade),-12px 0 var(--jade),-15px 0 var(--pine);border-bottom-color:transparent}
   .edition[aria-pressed=true] .binding b{background:#d3e5da}
   .edition[aria-pressed=true]>.next{color:var(--pine)}
   .edition .cover{width:clamp(62px,9vw,90px)}
