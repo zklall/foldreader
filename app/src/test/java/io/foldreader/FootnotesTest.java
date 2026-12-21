@@ -44,7 +44,7 @@ public class FootnotesTest {
     }
 
     private String read(File dir,String file) throws Exception {
-        return Files.readString(new File(dir,file).toPath());
+        return new String(Files.readAllBytes(new File(dir,file).toPath()), UTF_8);
     }
 
     @Test public void inlineAndLinkedReferencesKeepOriginalOffsetsAcrossUpgrade() throws Exception {
