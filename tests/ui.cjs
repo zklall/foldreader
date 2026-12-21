@@ -70,6 +70,7 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
    if(process.env.SHOTS)await page.screenshot({path:process.env.SHOTS+'/'+name+'.png'})
  }
  const evalPage=s=>page.evaluate(s)
+ await require('./fonts.cjs')(page)
  await page.goto('https://reader.invalid/index.html')
  await snap('empty')
  await page.evaluate(()=>Promise.all(['seal','wash','brush','ruling','stamps'].map(name=>{

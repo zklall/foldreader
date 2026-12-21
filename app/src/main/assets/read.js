@@ -45,6 +45,26 @@ function openBook(b,pos){
   bindGestures(reader)
   load(position)
 }
+// Only paginate with the final font. A late font swap would invalidate column offsets.
+let fontReady,hasMiSans=false
+function loadTypeface(){
+  if(!fontReady){
+    const face=new FontFace('MiSans','url("/misans.woff2") format("woff2")')
+    fontReady=face.load().then(font=>{
+      document.fonts.add(font)
+      hasMiSans=true
+    }).catch(()=>{hasMiSans=false})
+  }
+  return fontReady
+}
+const typeface=()=>hasMiSans&&state.typeface!=='serif'?'misans':'serif'
+function fontOptions(){
+  if(!hasMiSans)return ''
+  return `<div class="duo order faces" role="group" aria-label="正文字体">
+    <button data-act="typeface" data-face="misans" aria-pressed="${typeface()==='misans'}">小米 MiSans</button>
+    <button data-act="typeface" data-face="serif" aria-pressed="${typeface()==='serif'}">宋体</button>
+  </div>`
+}
 const fontSize=()=>state.font||19
 function changeFont(value){
   const font=Math.max(14,Math.min(32,Math.round(value)))
@@ -177,6 +197,7 @@ function size(){
   reader.style.setProperty('--gap',gap+'px')
   reader.style.setProperty('--font',fontSize()+'px')
   reader.dataset.theme=state.theme||'paper'
+  reader.dataset.face=typeface()
   reader.classList.toggle('spread',spread===2)
   reader.classList.toggle('reverse',reversed())
   const controls=reader.querySelector('.controls')
@@ -213,8 +234,9 @@ async function load(pos,fromEnd=false){
   const list=groups(b.chapters)
   group=list.find(g=>pos>=g.start&&pos<g.start+g.size)||list[0]
   try{
-    const notes=await bookNotes
+    const [notes]=await Promise.all([bookNotes,loadTypeface()])
     if(request!==version)return
+    reader.dataset.face=typeface()
     let cursor=0
     while(cursor<notes.length&&notes[cursor].at<group.start)cursor++
     for(const part of group.parts){
@@ -421,7 +443,7 @@ function readerEvent(act,el,b){
       return
     }
     case 'settings':
-      modal('阅读设置',`${isPdf()?'':`<div class="font-size row"><span>字号</span>
+      modal('阅读设置',`${isPdf()?'':`${fontOptions()}<div class="font-size row"><span>字号</span>
           ${btn('smaller','minus','减小字号')}<output id="pt">${fontSize()}</output>${btn('larger','add','增大字号')}</div>`}
         ${spacingControls()}
         <div class="themes">${[['paper','原纸','paper'],['warm','暖纸','sun'],['night','夜间','moon']].map(
@@ -437,6 +459,10 @@ function readerEvent(act,el,b){
         </div>`)
       bindSpacing()
       return updateLayoutOptions()
+    case 'typeface':
+      if(isPdf()||!hasMiSans)return
+      state.typeface=el.dataset.face
+      save();dismiss();return resizeReader()
     case 'layout':
       if(!canSpread)return
       state.widePages=+el.dataset.pages

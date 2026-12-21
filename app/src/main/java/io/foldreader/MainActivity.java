@@ -83,6 +83,9 @@ public final class MainActivity extends BaseActivity {
                     java.util.Collections.singletonMap("Cache-Control","no-store"),
                     sourceClient.cover(Integer.parseInt(parts[2]),Integer.parseInt(parts[3])));
         }
+        if (path.equals("/misans.woff2")) {
+            return new WebResourceResponse("font/woff2", null, getAssets().open("misans.woff2"));
+        }
         if (path.matches("/[a-z]+\\.(js|css|html|svg)")) {
             String type = path.endsWith(".svg") ? "image/svg+xml" :
                     path.endsWith(".js") ? "application/javascript" :

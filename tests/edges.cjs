@@ -23,6 +23,7 @@ const scale=1.5625
       window.Device={books:()=>JSON.stringify([b])}
       window.Update={check(){}}
     },book)
+    await require('./fonts.cjs')(p)
     await p.goto('https://reader.invalid/index.html')
     await p.evaluate(()=>openBook(books[0]))
     await p.waitForFunction(()=>loaded)

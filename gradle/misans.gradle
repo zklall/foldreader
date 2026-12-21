@@ -1,0 +1,44 @@
+// MiSans permits embedding with attribution, not standalone redistribution.
+// https://hyperos.mi.com/font/zh/download/ — keep the original file out of Git.
+def archive = new File(gradle.gradleUserHomeDir, 'caches/foldreader/MiSans.zip')
+def fonts = layout.buildDirectory.dir('generated/readerFonts')
+def offline = gradle.startParameter.offline
+def digest = 'd704c1a932c0bd7e8a071d276cd81c0ed0c9fecfa26ac234f4bed0559fe1cb2d'
+
+def prepareMiSans = tasks.register('prepareMiSans') {
+    inputs.property('regularSha256', digest)
+    outputs.dir(fonts)
+    outputs.upToDateWhen { fonts.get().file('misans.woff2').asFile.isFile() }
+    doLast {
+        def target = fonts.get().file('misans.woff2').asFile
+        target.parentFile.mkdirs()
+        if (!archive.isFile()) {
+            if (offline) {
+                logger.warn('MiSans is not cached. Using the system serif font.')
+                return
+            }
+            archive.parentFile.mkdirs()
+            def connection = new URL('https://hyperos.mi.com/font-download/MiSans.zip').openConnection()
+            connection.connectTimeout = 20000
+            connection.readTimeout = 90000
+            def temp = File.createTempFile('MiSans-', '.zip', archive.parentFile)
+            try {
+                connection.inputStream.withCloseable { input -> temp.withOutputStream { it << input } }
+                java.nio.file.Files.move(temp.toPath(), archive.toPath())
+            } finally {
+                temp.delete()
+            }
+        }
+        new java.util.zip.ZipFile(archive).withCloseable { zip ->
+            def entry = zip.getEntry('MiSans/woff2/MiSans-Regular.woff2')
+            if (entry?.size != 4858624) throw new GradleException('Unexpected MiSans Regular file')
+            def bytes = zip.getInputStream(entry).withCloseable { it.bytes }
+            if (java.security.MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString() != digest)
+                throw new GradleException('MiSans Regular checksum mismatch')
+            target.bytes = bytes
+        }
+    }
+}
+
+android.sourceSets.main.assets.srcDir(fonts)
+tasks.named("preBuild").configure { dependsOn(prepareMiSans) }

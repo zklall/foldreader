@@ -44,6 +44,7 @@ const book={id:'a'.repeat(64),title:'夜航',format:'EPUB',length:story.length,c
       assert.equal(await p.locator('.note-body').textContent(),notes[i].text)
       assert.equal(await p.locator('#footnote img').count(),0)
     }
+    await require('./fonts.cjs')(p)
     await p.goto('https://reader.invalid/index.html')
     await open()
     await click('immersive')

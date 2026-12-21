@@ -194,6 +194,7 @@ function checkUpdates(automatic=false){
 }
 function about(){
   modal('关于折页',`<div class="row version"><span>当前版本</span>v${esc(Update.version())}</div>
+    <div class="row version"><span>内置字体</span>小米 MiSans</div>
     <div id="update-panel"></div>`)
   renderUpdate()
 }
