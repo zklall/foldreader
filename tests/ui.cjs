@@ -72,7 +72,7 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
  const evalPage=s=>page.evaluate(s)
  await page.goto('https://reader.invalid/index.html')
  await snap('empty')
- await page.evaluate(()=>Promise.all(['seal','wash','brush'].map(name=>{
+ await page.evaluate(()=>Promise.all(['seal','wash','brush','ruling','stamps'].map(name=>{
    const image=new Image()
    image.src=name+'.svg'
    return image.decode()

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 16" preserveAspectRatio="none">
+  <!-- A broad first stroke, with fine traces of the bristles along its dry edge. -->
+  <path d="M1 8.9Q13 5.6 44 6.4L84 6.9L164 6.5L206 7.2L254 6.8L279 7.9Q252 9.4 196 9L101 9.5L47 9L17 9.8Z"/>
+  <path opacity=".45" d="M0 7.5Q10 4.1 48 5.6L11 6.5ZM15 11L43 9.8L66 10.4ZM72 6L105 5.2L158 5.9ZM184 10L276 8.7L232 10ZM247 6L264 5.5L280 7Z"/>
+  <path opacity=".68" d="M16 7L22 5.4L28 7L21 10.1ZM253 8L260 6.1L268 8L260 9.7Z"/>
+</svg>

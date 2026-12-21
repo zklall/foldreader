@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 40">
+  <defs>
+    <linearGradient id="paste" x2=".35" y2="1">
+      <stop stop-color="#c75639"/><stop offset=".7" stop-color="#ad3827"/><stop offset="1" stop-color="#9d3727"/>
+    </linearGradient>
+    <g id="stamp">
+      <path fill="#faf1dc" d="M5 5L33 4 36 7 35 34 32 36 6 35 4 32Z"/>
+      <path fill="url(#paste)" d="M6 4L17 3 19 4 31 3Q37 3 36 10L36.6 21 35.7 23 36 33 34 36 21 36.6 20 35.8 6 36 3 33 3.7 18 3 16 4 6Z"/>
+      <path fill="none" stroke="#ffecc9" stroke-width="1.35" d="M6.5 11L7 7 31 6.4 33 7.7 33.5 21M33 22L32.7 32 29 33 9 33.2 6.6 32 6.3 13"/>
+    </g>
+  </defs>
+  <g fill="#fff3dc">
+    <!-- Cloud -->
+    <g transform="rotate(-4 20 20)">
+      <use href="#stamp"/>
+      <path d="M10 25L20 24.6Q25 24 23.4 19.8 22 17 19 19 18 21 21.6 21L20 23C13 23 15 15 21 15.6 27 16 29 25 21 27L10 27.5Z"/>
+      <path d="M14 23C7 24 7.4 15 14.6 15Q19 5.7 26 13Q32 13 30.5 20 30 22 27 22L27.6 19.9Q30 15 25 15C20 10 17 14 16.3 17.6 10 17 11 21 14.5 20.7Z"/>
+      <path d="M19 29L29 27.1 29.5 29Z"/>
+    </g>
+    <!-- Mountain and sun -->
+    <g transform="translate(40) rotate(3 20 20)">
+      <use href="#stamp"/>
+      <path d="M9 26L14 20 18.6 10 22.9 20 25.5 15 31 26 26.4 22 25.7 20 23.1 26 18 16 17 20 20.4 25.8 15 22 12.8 25Z"/>
+      <path d="M9.5 28L28 27 30 29 12 30ZM26 9.4A2.4 2.4 0 1 0 26 14.2 2.4 2.4 0 1 0 26 9.4"/>
+    </g>
+    <!-- River current -->
+    <g transform="translate(80) rotate(-3 20 20)">
+      <use href="#stamp"/>
+      <path d="M9 16Q13 9 19 13T31 12Q27 19 19 16 14 13 9 16ZM9 22Q15 15 20 19T31 18Q27 25 19 22 14 19 9 22ZM9 28Q15 21 20 25T31 24Q26 31 19 28 14 25 9 28Z"/>
+    </g>
+    <!-- Open book -->
+    <g transform="translate(120) rotate(-4 20 20)">
+      <use href="#stamp"/>
+      <path fill-rule="evenodd" d="M9 11Q15 10 20 13 25 10 31 11L30 27Q23 26 20 29 15 26 10 27ZM12 14L12 24 19 25.5 18.7 15.6ZM21.3 15.4L21 25.5 28 24 28.4 14Z"/>
+      <path d="M14 16L16 16.5V22H14ZM24 16L26 15.5V21L25 20 24 21Z"/>
+    </g>
+  </g>
+</svg>

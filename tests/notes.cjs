@@ -55,7 +55,24 @@ const book={id:'a'.repeat(64),title:'夜航',format:'EPUB',length:story.length,c
     assert.deepEqual(await snapshot(),first)
     await p.evaluate(()=>back())
     await click('settings')
+    const client=await p.context().newCDPSession(p)
+    const drag=async(input,from,to)=>{
+      const {x,y,width,height}=await input.boundingBox()
+      assert(height>=44)
+      const send=(type,fraction)=>client.send('Input.dispatchTouchEvent',{type,
+        touchPoints:fraction==null?[]:[{x:x+width*fraction,y:y+height/2,id:1}]})
+      await send('touchStart',from)
+      await send('touchMove',(from+to)/2)
+      await send('touchMove',to)
+      await send('touchEnd')
+    }
     await snap('spacing')
+    const leading=p.locator('[data-space=lineHeight]')
+    await drag(leading,.5,.99)
+    assert.equal(await leading.inputValue(),'2.6')
+    await drag(leading,.95,.01)
+    assert.equal(await leading.inputValue(),'1.4')
+    assert.equal(await p.locator('.spacing output').first().innerText(),'1.4')
     for(const [key,value] of [['lineHeight',2.2],['pageSide',34],['pageEdge',42]]){
       await p.locator('[data-space='+key+']').evaluate((el,n)=>{
         el.value=n
@@ -85,6 +102,13 @@ const book={id:'a'.repeat(64),title:'夜航',format:'EPUB',length:story.length,c
     await p.evaluate(()=>fold([402,0,420,800]))
     await click('settings')
     await p.click('[data-theme=night][data-act]')
+    await click('settings')
+    await snap('nightSpacing')
+    await click('dismiss')
+    await click('toc')
+    await snap('nightSeek')
+    await drag(p.locator('#seek'),.05,.75)
+    await p.waitForFunction(()=>loaded&&position>current.length*.7&&position<current.length*.8)
     await p.evaluate(n=>load(n),notes[1].at)
     const before=await snapshot()
     await tapRef(1)
@@ -93,7 +117,6 @@ const book={id:'a'.repeat(64),title:'夜航',format:'EPUB',length:story.length,c
     assert(dialog.height<=282)
     assert(await p.locator('.note-body').evaluate(el=>el.scrollHeight>el.clientHeight))
     await snap('longNote')
-    const client=await p.context().newCDPSession(p)
     const swipe=async(type,y)=>client.send('Input.dispatchTouchEvent',{type,
       touchPoints:y?[{id:1,x:dialog.x+80,y:dialog.y+y}]:[]})
     await swipe('touchStart',210)

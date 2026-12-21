@@ -120,19 +120,32 @@ const spacing=[
   ['pageSide','左右页边距',8,48,2,24],
   ['pageEdge','上下页边距',8,60,2,26]
 ]
+function inkSlider(attributes){
+  return `<span class="ink-slider"><input type="range" ${attributes}></span>`
+}
+function bindSlider(input){
+  const paint=()=>{
+    const fraction=(input.valueAsNumber-input.min)/(input.max-input.min||1)
+    input.parentElement.style.setProperty('--ratio',fraction)
+  }
+  paint()
+  input.addEventListener('input',paint)
+}
 function spacingControls(){
   return spacing.map(([key,label,min,max,step,fallback])=>{
     if(key==='lineHeight'&&isPdf())return ''
     const value=state[key]??fallback
     return `<label class="spacing">${label}
-      <input type="range" aria-label="${label}" data-space="${key}" min="${min}" max="${max}" step="${step}" value="${value}">
+      ${inkSlider(`aria-label="${label}" data-space="${key}" min="${min}" max="${max}" step="${step}" value="${value}"`)}
       <output>${value}</output></label>`
   }).join('')
 }
 function bindSpacing(){
   for(const input of document.querySelectorAll('#sheet [data-space]')){
+    bindSlider(input)
+    const output=input.closest('.spacing').querySelector('output')
     input.oninput=()=>{
-      input.nextElementSibling.textContent=input.value
+      output.textContent=input.value
       state[input.dataset.space]=input.valueAsNumber
       size()
     }
@@ -391,8 +404,9 @@ function readerEvent(act,el,b){
       return marks(!!current)
     case 'toc':{
       const max=(isPdf()?current.pages:current.length)-1
-      modal(isPdf()?'进度':'目录',`<input type="range" min="0" max="${max}" value="${position}" aria-label="阅读进度" id="seek">`+
+      modal(isPdf()?'进度':'目录',inkSlider(`min="0" max="${max}" value="${position}" aria-label="阅读进度" id="seek"`)+
         (isPdf()?`<p class="details">${position+1} / ${current.pages}</p>`:current.chapters.map((c,i)=>current.chapters[i-1]?.name===c.name?'':`<button data-act="jump" data-pos="${c.start}" class="choice">${esc(c.name)}${icon('next')}</button>`).join('')))
+      bindSlider($('#seek'))
       $('#seek').onchange=e=>{dismiss();load(+e.target.value)}
       return
     }
