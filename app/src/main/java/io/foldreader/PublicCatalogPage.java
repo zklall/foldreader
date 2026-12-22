@@ -9,7 +9,7 @@ import org.json.JSONTokener;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 
-/** Render only the public directory. No JavaScript bridge, account or local file access. */
+/** Render only the selected public category results. No JavaScript bridge, account or local file access. */
 final class PublicCatalogPage implements NativeCategories.Reader {
     private final Activity activity;
     private volatile CompletableFuture<String> pending;
@@ -44,7 +44,7 @@ final class PublicCatalogPage implements NativeCategories.Reader {
                 private boolean permitted(String next) {
                     if (!"z-library.biz".equals(SourceLinks.host(next))) return false;
                     String path=URI.create(next).getPath();
-                    return path.equals("/categories") || path.equals("/categories/") || path.startsWith("/category/");
+                    return path.startsWith("/category/");
                 }
                 @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r) {
                     return !permitted(r.getUrl().toString());
@@ -75,13 +75,6 @@ final class PublicCatalogPage implements NativeCategories.Reader {
                     if (job.isDone() || !next.equals(v.getUrl())) return;
                     v.evaluateJavascript("""
                         (()=>{
-                          if(location.pathname.replace(/[/]$/,'')==='/categories'){
-                            const selector='a[href*="/category/"],option[value*="/category/"],select[name*="categor"] option,select[id*="categor"] option'
-                            if(!document.querySelector(selector))return null
-                            const root=document.body.cloneNode(true)
-                            root.querySelectorAll('script,style,svg,img,noscript,iframe,template').forEach(n=>n.remove())
-                            return root.innerHTML.length<=3000000?root.innerHTML:null
-                          }
                           if(!document.querySelector('#searchResultBox z-bookcard,.notFound,.not-found'))return null
                           return document.documentElement.outerHTML.length<=3000000?document.documentElement.outerHTML:null
                         })()

@@ -9,8 +9,8 @@ android {
         applicationId 'io.foldreader'
         minSdk 26
         targetSdk 35
-        versionCode 23
-        versionName '1.9.3.4'
+        versionCode 24
+        versionName '1.9.3.5'
     }
     compileOptions {
         coreLibraryDesugaringEnabled true

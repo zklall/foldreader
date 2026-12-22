@@ -136,6 +136,10 @@ public final class MainActivity extends BaseActivity {
         library.loadUrl("https://" + HOST + "/index.html");
     }
 
+    static boolean isUiAsset(String path) {
+        return path.matches("/[a-z]+\\.(js|css|html|svg)");
+    }
+
     private WebResourceResponse serve(String path) throws Exception {
         if (path.matches("/preview/[0-9]{1,10}/[0-9]{1,2}")) {
             String[] parts = path.split("/");
@@ -146,7 +150,7 @@ public final class MainActivity extends BaseActivity {
         if (path.equals("/misans.woff2")) {
             return new WebResourceResponse("font/woff2", null, getAssets().open("misans.woff2"));
         }
-        if (path.matches("/[a-z]+\\.(js|css|html|svg)")) {
+        if (isUiAsset(path)) {
             String type = path.endsWith(".svg") ? "image/svg+xml" :
                     path.endsWith(".js") ? "application/javascript" :
                     path.endsWith(".css") ? "text/css" : "text/html";
@@ -235,9 +239,6 @@ public final class MainActivity extends BaseActivity {
         @JavascriptInterface public void pick() {
             runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
-        }
-        @JavascriptInterface public void sourceCategories() {
-            runOnUiThread(sourceClient::refreshDirectory);
         }
         @JavascriptInterface public void source(String query, boolean login, String category, String order,
                                                  int page, int limit, boolean reuse, String language) {

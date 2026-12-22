@@ -343,7 +343,6 @@ document.addEventListener('click',e=>{
     }
     case 'allGenres':return sourceDirectory.open()
     case 'upDirectory':return sourceDirectory.up()
-    case 'refreshDirectory':return sourceDirectory.request()
     case 'openGenre':case 'findGenre':return sourceDirectory.choose(el.dataset.key,act==='openGenre')
     case 'repeatSearch':{
       const item=state.recent[+el.dataset.index]

@@ -155,10 +155,9 @@
 
 /* Source categories use the same paper and brush marks as the shelf. */
 .dir-actions,.dir-bar,.dir-row,.dir-status{display:flex;align-items:center}
-.dir-actions,.dir-wait,.dir-status,.dir-row>.i,.dir-bar .icon{color:var(--pine)}
-.dir-wait,.dir-status{font:14px var(--serif)}
+.dir-actions,.dir-status,.dir-row>.i,.dir-bar .icon{color:var(--pine)}
+.dir-status{font:14px var(--serif)}
 .dir-status{gap:15px;min-height:48px;justify-content:center}
-.dir-status button{color:var(--seal);min-height:44px}
 #remote-directory .genre-tile{gap:3px;justify-content:flex-start;padding:3px 4px}
 #remote-directory .genre-tile:before{display:none}
 #remote-directory .genre-tile .category-art{width:66px;height:66px}
