@@ -14,11 +14,17 @@ function fold(rect){
 function setImmersive(enabled){
   reader.classList.toggle('quiet',enabled)
   Device.readerMode?.(!!current&&!isPdf(),enabled)
-  if(loaded)resizeReader()
+}
+function applyPaper(){
+  reader.dataset.theme=current&&state.theme||'paper'
+  // Use the same CSS paper swatch for the native safe area around the WebView.
+  const paper=getComputedStyle(reader).getPropertyValue('--paper').trim()
+  Device.readerPaper?.(parseInt(paper.slice(1),16))
 }
 function closeBook(){
   closeNote();bookNotes=null
   request++;current=null;loaded=false;dismiss()
+  applyPaper()
   setImmersive(false)
   reader.innerHTML='';reader.hidden=true
   document.body.classList.remove('reading')
@@ -28,19 +34,20 @@ function openBook(b,pos){
   closeNote();bookNotes=readNotes(b)
   current=b;loaded=false;dismiss()
   reader.classList.toggle('reflow',!isPdf())
+  applyPaper()
   setImmersive(false)
   position=pos??info(b).position??0
   reader.hidden=false
   document.body.classList.add('reading')
   reader.innerHTML=`<div class="row top">${btn('leave','back','返回')}
     <span class="name">${esc(b.title)}</span>
+    <button id="stats" data-act="toc" aria-label="阅读进度"></button>
     ${btn('immersive','fullscreen','沉浸阅读')}
     ${btn('settings','text','阅读设置')}
     ${btn('bookmark','mark','添加书签')}</div>
     <div id="viewport"><div id="flow"></div></div>
-    <div id="folios"></div>
     <div class="row controls">${btn('toc','list','目录和进度')}
-    ${btn('prev','back','上一页')}<button id="stats" data-act="toc" aria-label="阅读进度"></button>${btn('next','next','下一页')}
+    ${btn('prev','back','上一页')}<button id="folios" data-act="toc" aria-label="跳转页码"></button>${btn('next','next','下一页')}
     ${btn('marks','marks','本书书签')}</div>`
   bindGestures(reader)
   load(position)
@@ -78,7 +85,7 @@ function changeFont(value){
   else save()
 }
 function bindGestures(pane){
-  const readingArea=target=>target===reader||target.closest('#viewport,#folios')
+  const readingArea=target=>target===reader||target.closest('#viewport')
   let touch,pinch
   const distance=([a,b])=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)
   pane.ontouchstart=e=>{
@@ -136,10 +143,14 @@ function updateLayoutOptions(){
     button.setAttribute('aria-pressed',String(+button.dataset.pages===spread))
   }
 }
+// Both modes use the same margins. Keep the controls outside the text even
+// at the smallest setting, including books opened with pre-1.9.2 preferences.
+const minEdge=36,defaultEdge=44
+const pageEdge=()=>Math.max(minEdge,state.pageEdge??defaultEdge)
 const spacing=[
   ['lineHeight','行距',1.4,2.6,.1,2],
   ['pageSide','左右页边距',8,48,2,24],
-  ['pageEdge','上下页边距',8,60,2,26]
+  ['pageEdge','上下页边距',minEdge,80,2,defaultEdge]
 ]
 function inkSlider(attributes){
   return `<span class="ink-slider"><input type="range" ${attributes}></span>`
@@ -155,7 +166,7 @@ function bindSlider(input){
 function spacingControls(){
   return spacing.map(([key,label,min,max,step,fallback])=>{
     if(key==='lineHeight'&&isPdf())return ''
-    const value=state[key]??fallback
+    const value=key==='pageEdge'?pageEdge():state[key]??fallback
     return `<label class="spacing">${label}
       ${inkSlider(`aria-label="${label}" data-space="${key}" min="${min}" max="${max}" step="${step}" value="${value}"`)}
       <output>${value}</output></label>`
@@ -179,7 +190,7 @@ function size(){
   const vertical=hinge&&hinge[3]-hinge[1]>h*.55
   const horizontal=hinge&&hinge[2]-hinge[0]>w*.55
   const side=state.pageSide??24
-  const edge=Math.min(state.pageEdge??26,Math.floor((horizontal?hinge[1]:h)*.12))
+  const edge=Math.min(pageEdge(),Math.max(minEdge,Math.floor((horizontal?hinge[1]:h)*.12)))
   const gap=(vertical?hinge[2]-hinge[0]:0)+2*side
   reader.style.setProperty('--side',side+'px')
   reader.style.setProperty('--edge',edge+'px')
@@ -196,7 +207,6 @@ function size(){
   reader.style.bottom=horizontal?Math.max(0,h-hinge[1])+'px':'0'
   reader.style.setProperty('--gap',gap+'px')
   reader.style.setProperty('--font',fontSize()+'px')
-  reader.dataset.theme=state.theme||'paper'
   reader.dataset.face=typeface()
   reader.classList.toggle('spread',spread===2)
   reader.classList.toggle('reverse',reversed())
@@ -485,6 +495,6 @@ function readerEvent(act,el,b){
       return
     case 'smaller':case 'larger':
       return changeFont(fontSize()+(act==='larger'?1:-1))
-    case 'theme':state.theme=el.dataset.theme;save();dismiss();return resizeReader()
+    case 'theme':state.theme=el.dataset.theme;save();dismiss();return applyPaper()
   }
 }

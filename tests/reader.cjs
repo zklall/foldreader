@@ -23,7 +23,8 @@ const books=['EPUB','TXT','PDF'].map((format,i)=>({
       return r.fulfill({path:assets+u.pathname.slice(1)})
     })
     await p.addInitScript(files=>{
-      window.Device={books:()=>JSON.stringify(files),readerMode:(...args)=>window.mode=args}
+      window.Device={books:()=>JSON.stringify(files),readerMode:(...args)=>window.mode=args,
+        readerPaper:color=>window.paper=color}
       window.Update={check(){}}
     },books)
     const client=await p.context().newCDPSession(p)
@@ -47,6 +48,34 @@ const books=['EPUB','TXT','PDF'].map((format,i)=>({
     }
     const snap=async name=>{
       if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/'+name+'.png'})
+    }
+    const geometry=()=>p.evaluate(()=>{
+      const rect=r=>[r.x,r.y,r.width,r.height]
+      const range=document.createRange()
+      range.selectNodeContents($('#flow'))
+      const lines=Array.from(range.getClientRects()).filter(r=>r.right>0&&r.left<innerWidth).map(rect)
+      return {lines,viewport:rect($('#viewport').getBoundingClientRect()),position,page,turns,
+        transform:$('#flow').style.transform,progress:localStorage.library}
+    })
+    const checkTheme=async (theme,color)=>{
+      await click('settings')
+      await p.click('[data-act=theme][data-theme='+theme+']')
+      const expected='rgb('+[color>>16,(color>>8)&255,color&255].join(', ')+')'
+      assert.deepEqual(await p.evaluate(()=>[paper,getComputedStyle(reader).backgroundColor]),[color,expected])
+      assert(await p.evaluate(()=>{
+        const page=$('#viewport').getBoundingClientRect()
+        return reader.querySelector('.top').getBoundingClientRect().bottom<=page.top &&
+          reader.querySelector('.controls').getBoundingClientRect().top>=page.bottom
+      }),'Reader controls must not cover any part of the page')
+      const shown=await geometry()
+      assert(shown.lines.length>0)
+      await snap(theme+'-tools')
+      await click('immersive')
+      assert.deepEqual(await geometry(),shown)
+      assert.deepEqual(await p.evaluate(()=>[paper,getComputedStyle(reader).backgroundColor]),[color,expected])
+      await snap(theme+'-page')
+      await p.evaluate(()=>back())
+      assert.deepEqual(await geometry(),shown)
     }
     const bundled=await require('./fonts.cjs')(p)
     await p.goto('https://reader.invalid/index.html')
@@ -72,11 +101,11 @@ const books=['EPUB','TXT','PDF'].map((format,i)=>({
       assert((await face()).includes('MiSans'))
       assert.equal(await p.evaluate(()=>position),pos)
     }
-    const height=()=>p.locator('#viewport').evaluate(v=>v.clientHeight)
-    const normal=await height()
+    await checkTheme('warm',0xf4eedf)
+    const normal=await geometry()
     await p.touchscreen.tap(195,390)
     assert.deepEqual(await p.evaluate(()=>mode),[true,true])
-    assert(await height()>normal+110)
+    assert.deepEqual(await geometry(),normal)
     assert.equal(await p.locator('#reader button:visible,#folios:visible').count(),0)
     assert.equal(await p.evaluate(()=>position),pos)
     await snap('immersive')
@@ -92,23 +121,28 @@ const books=['EPUB','TXT','PDF'].map((format,i)=>({
     assert.equal(await p.evaluate(()=>fontSize()),19)
     assert.equal(await p.evaluate(()=>position),pos)
     await p.touchscreen.tap(195,390)
-    assert.equal(await height(),normal)
+    const resized=await geometry()
+    assert.deepEqual(resized.lines,normal.lines)
     assert.deepEqual(await p.evaluate(()=>mode),[true,false])
     await click('immersive')
     await p.touchscreen.tap(385,420)
     assert(await p.evaluate(()=>position)>pos)
+    const turned=await geometry()
     await p.evaluate(()=>back())
-    assert.equal(await height(),normal)
+    assert.deepEqual(await geometry(),turned)
     assert.deepEqual(await p.evaluate(()=>mode),[true,false])
     await p.setViewportSize(wide)
     await p.evaluate(()=>fold([402,0,420,800]))
     const anchor=await p.evaluate(()=>position)
     assert.equal(await p.evaluate(()=>spread),2)
+    await checkTheme('night',0x192222)
     await layout(1)
     assert.equal(await p.evaluate(()=>spread),1)
     assert.equal(await p.evaluate(()=>position),anchor)
     assert.equal(await p.locator('#folios span').count(),1)
     assert(await p.locator('#flow p').first().evaluate(el=>el.getBoundingClientRect().width>700))
+    await p.evaluate(()=>{state.pageEdge=8;resizeReader()})
+    await checkTheme('night',0x192222)
     await click('immersive')
     await snap('single')
     await p.setViewportSize(phone)
@@ -129,8 +163,10 @@ const books=['EPUB','TXT','PDF'].map((format,i)=>({
     await p.evaluate(()=>back())
     await click('leave')
     assert.deepEqual(await p.evaluate(()=>mode),[false,false])
+    assert.equal(await p.evaluate(()=>paper),0xfaf9f4)
     await p.reload()
     await open(1)
+    assert.equal(await p.evaluate(()=>paper),0x192222)
     assert.equal(await p.evaluate(()=>fontSize()),29)
     await pinch(80,240)
     assert.equal(await p.evaluate(()=>fontSize()),32)
@@ -151,6 +187,7 @@ const books=['EPUB','TXT','PDF'].map((format,i)=>({
     assert.equal(await p.evaluate(()=>position),1)
     await layout(2)
     assert.equal(await p.locator('#flow img').count(),2)
+    await checkTheme('paper',0xfaf9f4)
     await click('immersive')
     assert.deepEqual(await p.evaluate(()=>mode),[false,true])
     assert.equal(await p.evaluate(()=>position),1)

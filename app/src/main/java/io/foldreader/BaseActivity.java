@@ -11,7 +11,7 @@ import java.util.concurrent.*;
 abstract class BaseActivity extends Activity {
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
 
-    void display(View root) {
+    void configureInsets(View root) {
         if (Build.VERSION.SDK_INT >= 35) {
             root.setOnApplyWindowInsetsListener((v, insets) -> {
                 android.graphics.Insets i = insets.getInsets(WindowInsets.Type.systemBars()
@@ -20,6 +20,10 @@ abstract class BaseActivity extends Activity {
                 return WindowInsets.CONSUMED;
             });
         }
+    }
+
+    void display(View root) {
+        configureInsets(root);
         setContentView(root);
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(

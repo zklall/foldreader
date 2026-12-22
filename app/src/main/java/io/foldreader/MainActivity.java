@@ -7,9 +7,13 @@ import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.*;
 import android.provider.OpenableColumns;
+import android.view.View;
 import android.webkit.*;
 import android.widget.FrameLayout;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.graphics.Insets;
 import androidx.core.util.Consumer;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -22,6 +26,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 public final class MainActivity extends BaseActivity {
     private static final String HOST = "reader.invalid";
+    private FrameLayout root;
     private WebView library;
     private Updates updates;
     private SourceClient sourceClient;
@@ -40,13 +45,43 @@ public final class MainActivity extends BaseActivity {
         js("window.fold?.(" + hinge + ")");
     };
 
+    @Override void configureInsets(View view) {
+        // A hidden bar still reserves the same safe area. Only the keyboard and
+        // physical display changes should resize the WebView.
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        ViewCompat.setOnApplyWindowInsetsListener(view, (v, insets) -> {
+            Insets stable = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            Insets safe = Insets.max(stable, insets.getInsets(WindowInsetsCompat.Type.ime()));
+            v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+    }
+
+    private void applyPaper(int rgb) {
+        int color = Color.BLACK | rgb;
+        root.setBackgroundColor(color);
+        library.setBackgroundColor(color);
+        if (Build.VERSION.SDK_INT < 35) {
+            getWindow().setStatusBarColor(color);
+            getWindow().setNavigationBarColor(color);
+        } else {
+            getWindow().setNavigationBarContrastEnforced(false);
+        }
+        boolean light = ColorUtils.calculateLuminance(color) > .5;
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), library);
+        bars.setAppearanceLightStatusBars(light);
+        bars.setAppearanceLightNavigationBars(light);
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         tracker = new WindowInfoTrackerCallbackAdapter(WindowInfoTracker.getOrCreate(this));
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         library = new WebView(this);
         root.addView(library);
         display(root);
+        applyPaper(0xfaf9f4);
         WebSettings settings = library.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -145,6 +180,9 @@ public final class MainActivity extends BaseActivity {
                 catch (Exception ignored) {}
             }
             return items.toString();
+        }
+        @JavascriptInterface public void readerPaper(int rgb) {
+            runOnUiThread(() -> { if (!isDestroyed()) applyPaper(rgb); });
         }
         @JavascriptInterface public void readerMode(boolean reflow, boolean immersive) {
             runOnUiThread(() -> {
