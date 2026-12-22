@@ -152,3 +152,20 @@
 .recent-list button:before{content:'';position:absolute;inset:2px 0;background:#e3ece4;z-index:-1;-webkit-mask:var(--brush);mask:var(--brush)}
 .recent-list .i{width:15px;height:15px}
 .recent-list span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Source categories use the same paper and brush marks as the shelf. */
+.dir-actions,.dir-bar,.dir-row,.dir-status{display:flex;align-items:center}
+.dir-actions,.dir-wait,.dir-status,.dir-row>.i,.dir-bar .icon{color:var(--pine)}
+.dir-wait,.dir-status{font:14px var(--serif)}
+.dir-status{gap:15px;min-height:48px;justify-content:center}
+.dir-status button{color:var(--seal);min-height:44px}
+#remote-directory .genre-tile span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dir-bar{gap:6px;margin-bottom:10px}
+.dir-bar .input{min-width:0;flex:1}
+.dir-bar .icon{margin-left:-9px}
+.dir-row{width:100%;min-height:54px;gap:13px;font:16px/1.45 var(--serif);text-align:left;border-bottom:1px solid var(--line);padding:9px 5px}
+.dir-row>.i{width:23px;height:23px;flex:none;--spot:var(--seal)}
+.dir-row>.next{width:16px;height:16px;color:var(--muted)}
+.dir-row span{flex:1;overflow-wrap:anywhere}
+.dir-row small{color:var(--muted)}
+.dir-all,.dir-all>.i{color:var(--seal)}

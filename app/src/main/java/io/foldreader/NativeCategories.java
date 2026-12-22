@@ -10,50 +10,19 @@ import org.jsoup.nodes.Element;
 /** Public category metadata only. Login and file requests always use SourceApi. */
 final class NativeCategories {
     static final String SITE="https://z-library.biz";
-    private static final Pattern PATH=Pattern.compile("/category/[1-9][0-9]{0,7}/([a-zA-Z0-9_-]{1,150})/?");
     private static final Pattern BOOK=Pattern.compile("/book/([1-9][0-9]{0,19})/([a-zA-Z0-9_-]{1,128})(?:/.*)?");
     private static final Pattern PAGES=Pattern.compile("pagesTotal[\"']?\\s*:\\s*([0-9]{1,8})");
     interface Reader { Document load(String url) throws Exception; }
     private final Reader reader;
-    private final Map<String,String> paths=new HashMap<>();
 
     NativeCategories(Reader reader) {
         this.reader=reader;
     }
 
-    private void index(Document doc) {
-        for (Element a:doc.select("a[href*=/category/],option[value*=/category/]")) {
-            String path=a.attr(a.tagName().equals("option")?"value":"href");
-            if (path.startsWith(SITE+"/")) path=path.substring(SITE.length());
-            Matcher m=PATH.matcher(path);
-            if (m.matches()) paths.put(m.group(1).toLowerCase(Locale.ROOT),path);
-        }
-    }
-
-    private String match(String slug) {
-        String path=paths.get(slug);
-        if (path!=null) return path;
-        // Only map known equivalents. Never guess an ID or silently search by title.
-        String alternative=switch(slug) {
-            case "detective-fiction" -> "mystery-thriller-suspense-detective";
-            case "literary-fiction" -> "fiction-literary";
-            case "children-s-literature" -> "childrens-books";
-            case "nonfiction" -> "non-fiction";
-            case "classics" -> "fiction-classics";
-            case "historical-fiction" -> "fiction-historical";
-            default -> "";
-        };
-        return paths.get(alternative);
-    }
-
-    String path(String slug) throws Exception {
-        if (match(slug)==null) index(reader.load(SITE+"/categories"));
-        if (match(slug)==null) throw new IOException("原站未提供这个分类的入口");
-        return match(slug);
-    }
-
-    static String url(String path,Browse.Request request,int n) throws IOException {
-        if (!PATH.matcher(path).matches() || !request.directory() || n<1) throw new IOException("分类无效");
+    static String url(Browse.Request request,int n) throws IOException {
+        String path=request.category;
+        if (!request.directory() || !CategoryDirectory.path(path).equals(path) || n<1)
+            throw new IOException("分类无效");
         List<String> params=new ArrayList<>();
         if (!request.order.isEmpty()) params.add("order="+request.order);
         if (request.filtered()) params.add("languages%5B%5D="+request.apiLanguage());
@@ -61,9 +30,8 @@ final class NativeCategories {
         return SITE+path+(params.isEmpty()?"":"?"+String.join("&",params));
     }
 
-    Browse.Page load(String path,Browse.Request request,int n) throws Exception {
-        Document doc=reader.load(url(path,request,n));
-        index(doc);
+    Browse.Page load(Browse.Request request,int n) throws Exception {
+        Document doc=reader.load(url(request,n));
         return parse(doc,n,request.order);
     }
 

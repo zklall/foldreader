@@ -26,7 +26,9 @@ final class SourceClient {
     private static final ExecutorService DETAILS = Executors.newSingleThreadExecutor();
     private volatile Batch batch;
     private Browse cursor;
-    private final PublicCatalogPage publicPages;
+    private static final ExecutorService DIRECTORY=Executors.newSingleThreadExecutor();
+    private final PublicCatalogPage publicPages, directoryPages;
+    private boolean fetchingDirectory;
     private final NativeCategories categories;
     private static final class Batch {
         final int ticket;
@@ -49,6 +51,7 @@ final class SourceClient {
         this.activity = activity;
         this.account = new SourceAccount(activity);
         publicPages=new PublicCatalogPage(activity);
+        directoryPages=new PublicCatalogPage(activity);
         categories=new NativeCategories(publicPages);
         this.js = js;
     }
@@ -60,7 +63,26 @@ final class SourceClient {
         dialog = null;
     }
 
-    void close() { generation++; publicPages.cancel(); batch = null; cursor = null; dismiss(); }
+    void close() { generation++; publicPages.cancel(); directoryPages.cancel(); batch = null; cursor = null; dismiss(); }
+
+    // Fetch independently so a slow directory cannot block login or keyword searches.
+    void refreshDirectory() {
+        if (fetchingDirectory) return;
+        fetchingDirectory=true;
+        DIRECTORY.execute(()->{
+            String rows="null";
+            try {
+                rows=CategoryDirectory.parse(directoryPages.load(NativeCategories.SITE+"/categories")).toString();
+            } catch (Exception unavailable) {
+                // Keep the previous good snapshot in the reader.
+            }
+            String result=rows;
+            activity.runOnUiThread(()->{
+                fetchingDirectory=false;
+                if (!activity.isDestroyed()) js.accept("sourceDirectory.receive("+result+")");
+            });
+        });
+    }
 
     void clear() {
         activity.runOnUiThread(() -> {

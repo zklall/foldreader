@@ -1,10 +1,5 @@
 package io.foldreader;
 
-import org.json.*;
-import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
-import org.jsoup.nodes.Element;
-
 import java.io.IOException;
 import java.util.*;
 
@@ -24,7 +19,7 @@ final class Browse {
             this.page=page;
             this.limit=limit;
             if (this.query.isEmpty() != directory() ||
-                    (!category.isEmpty() && !category.matches("[a-z0-9-]{1,64}")) ||
+                    (!category.isEmpty() && !CategoryDirectory.path(category).equals(category)) ||
                     !Arrays.asList("","popular","date").contains(order) ||
                     !Arrays.asList("","prefer","zh","en","ja","fr","de","es","ru").contains(language) ||
                     page<1 || page>1000000 || !Arrays.asList(10,20,30,50).contains(limit))
@@ -70,7 +65,6 @@ final class Browse {
     interface Loader { Page fetch(int number) throws Exception; }
 
     final Request origin;
-    private Loader directoryLoader;
     private int next=1;
     private boolean more=true, uncertain;
     private final List<SourceApi.Book> items=new ArrayList<>();
@@ -83,19 +77,7 @@ final class Browse {
     Browse(Request request) { origin=request; }
 
     Page categoryPage(Request request, NativeCategories source) throws Exception {
-        // Pin the source for this cursor. Never mix two sites across pages or
-        // return an unsorted fallback for an explicitly sorted request.
-        if (directoryLoader==null) {
-            try {
-                String path=source.path(request.category);
-                Page first=source.load(path,request,1);
-                directoryLoader=n->n==1?first:source.load(path,request,n);
-            } catch (IOException unavailable) {
-                if (!request.order.isEmpty()) throw unavailable;
-                directoryLoader=n->category(request.category,n);
-            }
-        }
-        return read(request,directoryLoader);
+        return read(request,n->source.load(request,n));
     }
 
     Page read(Request request, Loader loader) throws Exception {
@@ -145,39 +127,5 @@ final class Browse {
         if (request.language.equals("prefer"))
             result.sort(Comparator.comparing(b->!languageCode(b.language).equals("zh")));
         return new Page(result, more || items.size()>end || request.page+1<starts.size());
-    }
-
-    // Public category listings are metadata only. Never send session cookies or
-    // credentials to the public directory or follow links supplied by its HTML.
-    static Page category(String slug,int page) throws Exception {
-        if (!slug.matches("[a-z0-9-]{1,64}") || page<1) throw new IOException("分类无效");
-        Document doc=Jsoup.connect("https://zlibrary.ad/zh/categories/"+slug+(page==1?"":"?page="+page))
-                .userAgent(SourceApi.AGENT).timeout(16000).maxBodySize(2*1024*1024)
-                .followRedirects(false).get();
-        return parseCategory(doc,page);
-    }
-
-    static Page parseCategory(Document doc,int page) throws Exception {
-        Element list=doc.selectFirst("#searchResultBox");
-        Element active=doc.selectFirst(".page-item[aria-current=page]");
-        if (list==null || (active!=null && !active.text().equals(Integer.toString(page))))
-            throw new IOException("分类目录暂不可用");
-        List<SourceApi.Book> books=new ArrayList<>();
-        for (Element entry:list.select(".resItemBoxBooks[data-book_id]")) {
-            String[] file=entry.select(".property__file .property_value").text().split(",",2);
-            String cover=entry.select("img.cover").attr("data-src");
-            JSONObject item=new JSONObject().put("id",entry.attr("data-book_id"))
-                    .put("title",entry.select("[itemprop=name]").text())
-                    .put("author",entry.select("[itemprop=author]").text())
-                    .put("publisher",entry.select("[itemprop=publisher]").text())
-                    .put("isbn",entry.select("[data-isbn]").attr("data-isbn"))
-                    .put("language",entry.select(".property_language .property_value").text())
-                    .put("year",entry.select(".property_year .property_value").text())
-                    .put("extension",file[0].trim());
-            if (file.length>1 && !file[1].trim().equals("1 byte")) item.put("filesizeString",file[1].trim());
-            if ("isbncoverdb.com".equals(SourceLinks.host(cover))) item.put("cover",cover);
-            books.add(new SourceApi.Book(item));
-        }
-        return new Page(books, !books.isEmpty() && doc.selectFirst("a[rel=next]")!=null);
     }
 }

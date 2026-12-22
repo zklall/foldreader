@@ -55,7 +55,13 @@ final class PublicCatalogPage implements NativeCategories.Reader {
                 @Override public void onPageFinished(WebView v,String next) {
                     if (job.isDone() || !permitted(next) || !next.equals(v.getUrl())) return;
                     android.net.Uri requested=android.net.Uri.parse(url), actual=android.net.Uri.parse(next);
-                    if (!requested.getPath().replaceAll("/$","").equals(actual.getPath().replaceAll("/$",""))) return;
+                    String expected=requested.getPath().replaceAll("/$","");
+                    String received=actual.getPath().replaceAll("/$","");
+                    String id=CategoryDirectory.id(expected);
+                    if (!expected.equals(received) && (id.isEmpty() || !id.equals(CategoryDirectory.id(received)))) {
+                        job.completeExceptionally(new IOException("原站分类发生变化"));
+                        return;
+                    }
                     for (String key:new String[]{"order","page"}) {
                         String value=requested.getQueryParameter(key);
                         if (value!=null && !value.equals(actual.getQueryParameter(key))) {
@@ -63,15 +69,27 @@ final class PublicCatalogPage implements NativeCategories.Reader {
                             return;
                         }
                     }
+                    snapshot(v,next,0);
+                }
+                private void snapshot(WebView v,String next,int attempt) {
+                    if (job.isDone() || !next.equals(v.getUrl())) return;
                     v.evaluateJavascript("""
                         (()=>{
-                          if(!document.querySelector('#searchResultBox, a[href*="/category/"], option[value*="/category/"]'))return null
-                          if(document.documentElement.outerHTML.length>3000000)return null
-                          return document.documentElement.outerHTML
+                          if(location.pathname.replace(/[/]$/,'')==='/categories'){
+                            const selector='a[href*="/category/"],option[value*="/category/"],select[name*="categor"] option,select[id*="categor"] option'
+                            if(!document.querySelector(selector))return null
+                            const root=document.body.cloneNode(true)
+                            root.querySelectorAll('script,style,svg,img,noscript,iframe,template').forEach(n=>n.remove())
+                            return root.innerHTML.length<=3000000?root.innerHTML:null
+                          }
+                          if(!document.querySelector('#searchResultBox z-bookcard,.notFound,.not-found'))return null
+                          return document.documentElement.outerHTML.length<=3000000?document.documentElement.outerHTML:null
                         })()
                         """,data->{
-                        if (job.isDone() || data==null || "null".equals(data)) return;
-                        job.complete(data);
+                        if (job.isDone() || !next.equals(v.getUrl())) return;
+                        if (data!=null && !"null".equals(data)) job.complete(data);
+                        else if (attempt<15) new android.os.Handler(activity.getMainLooper()).postDelayed(
+                                ()->snapshot(v,next,attempt+1),400);
                     });
                 }
                 @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse response) {

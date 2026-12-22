@@ -236,6 +236,9 @@ public final class MainActivity extends BaseActivity {
             runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
         }
+        @JavascriptInterface public void sourceCategories() {
+            runOnUiThread(sourceClient::refreshDirectory);
+        }
         @JavascriptInterface public void source(String query, boolean login, String category, String order,
                                                  int page, int limit, boolean reuse, String language) {
             runOnUiThread(() -> {

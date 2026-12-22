@@ -18,20 +18,24 @@ public class NativeCategoriesTest {
         </div></div><script>var pagerOptions = { pagesTotal: 2, };</script>
         """;
 
-    @Test public void parentCategoryCarriesLanguageAndOrderAcrossPages() throws Exception {
+    private static final String INDEX="""
+        <a href="/category/123/Science-Fiction">Science Fiction</a>
+        <a href="/category/825/Science-Fiction-Dystopian-Fiction">Dystopian Fiction</a>
+        """;
+
+    @Test public void nativeSelectionKeepsItsIdAcrossSortFilterAndPageWithoutReloadingIndex() throws Exception {
         List<String> calls=new ArrayList<>();
         NativeCategories source=new NativeCategories(url->{
             calls.add(url);
-            if (url.endsWith("/categories")) return Jsoup.parse("""
-                    <a href="/category/123/Science-Fiction">Science Fiction</a>
-                    <a href="/category/825/Science-Fiction-Dystopian-Fiction">Dystopian Fiction</a>
-                    """);
-            return Jsoup.parse(calls.size()==2?CARD:CARD.replace("41","42"));
+            return Jsoup.parse(calls.size()==1?CARD:CARD.replace("41","42"));
         });
-        Browse.Request req=new Browse.Request("","science-fiction","date",1,10,"zh");
+        JSONArray choices=CategoryDirectory.parse(Jsoup.parse(INDEX));
+        assertEquals("123",choices.getJSONObject(1).getString("parent"));
+        String selected=choices.getJSONObject(1).getString("path");
+        Browse.Request req=new Browse.Request("",selected,"date",1,10,"zh");
         Browse.Page page=new Browse(req).categoryPage(req,source);
-        String first="https://z-library.biz/category/123/Science-Fiction?order=date&languages%5B%5D=chinese";
-        assertEquals(List.of(NativeCategories.SITE+"/categories",first,first+"&page=2"),calls);
+        String first="https://z-library.biz/category/825/Science-Fiction-Dystopian-Fiction?order=date&languages%5B%5D=chinese";
+        assertEquals(List.of(first,first+"&page=2"),calls);
         assertEquals(2,page.books.size());
         assertFalse(page.more);
         SourceApi.Book listing=page.books.get(0);
@@ -42,35 +46,41 @@ public class NativeCategoriesTest {
         assertFalse(listing.display(true).toString().contains("a1b2c3"));
     }
 
-    @Test public void directoryUsesPublishedLinksOnlyAndCachesThem() throws Exception {
-        List<String> calls=new ArrayList<>();
-        NativeCategories source=new NativeCategories(url->{
-            calls.add(url);
-            return Jsoup.parse("""
+    @Test public void directoryUsesPublishedLinksOnlyAndDoesNotMergeEqualTitles() throws Exception {
+        JSONArray choices=CategoryDirectory.parse(Jsoup.parse("""
                 <a href="https://evil.invalid/category/3/Science-Fiction">bad</a>
-                <a href="/category/123/Science-Fiction">Science Fiction</a>
-                <option value="/category/124/History">History</option>
-                """);
-        });
-        assertEquals("/category/123/Science-Fiction",source.path("science-fiction"));
-        assertEquals("/category/124/History",source.path("history"));
-        assertEquals(List.of("https://z-library.biz/categories"),calls);
-        Browse.Request req=new Browse.Request("","science-fiction","popular",1,20,"prefer");
-        assertEquals("https://z-library.biz/category/123/Science-Fiction?order=popular",
-                NativeCategories.url(source.path(req.category),req,1));
-        assertThrows(IOException.class,()->NativeCategories.url("/category/1/../other",req,1));
-        assertThrows(IllegalArgumentException.class,()->new Browse.Request("科幻","science-fiction","date",1,20));
+                <a href="/category/22/Science-Fiction">科幻 (43)</a>
+                <option value="https://z-library.biz/category/22/Science-Fiction">Science Fiction</option>
+                <select name="category"><optgroup label="科幻"><option value="101">短篇</option></optgroup></select>
+                <ul><li><a href="/category/50/History">历史</a>
+                 <ul><li><a href="/category/63/stories?order=date">短篇</a></li></ul>
+                </li></ul>
+                """));
+        assertEquals(4,choices.length());
+        assertEquals("科幻",choices.getJSONObject(0).getString("name"));
+        assertEquals("22",choices.getJSONObject(1).getString("parent"));
+        assertEquals("/category/101",choices.getJSONObject(1).getString("path"));
+        assertEquals("50",choices.getJSONObject(3).getString("parent"));
+        assertEquals("/category/63/stories",choices.getJSONObject(3).getString("path"));
+        Browse.Request req=new Browse.Request("","/category/22/Science-Fiction","popular",1,20,"prefer");
+        assertEquals("https://z-library.biz/category/22/Science-Fiction?order=popular",NativeCategories.url(req,1));
+        for (String bad: List.of("science-fiction","/category/1/../other","/category/1/%2e%2e","/category/1/%2fother",
+                "//bad.invalid/category/825/z","/category/1/test?order=date","https://evil.invalid/category/1/ok"))
+            assertThrows(IllegalArgumentException.class,()->new Browse.Request("",bad,"date",1,20));
     }
 
-    @Test public void childCannotStandInForMissingParent() {
-        NativeCategories source=new NativeCategories(url->Jsoup.parse(
-                "<a href='/category/825/Science-Fiction-Dystopian-Fiction'>Dystopian Fiction</a>"));
-        assertThrows(IOException.class,()->source.path("science-fiction"));
+    @Test public void childOnlyDirectoryDoesNotInventAParentLink() throws Exception {
+        JSONArray choices=CategoryDirectory.parse(Jsoup.parse(
+                "<a href='/category/825/Science-Fiction-Dystopian-Fiction'>Science Fiction - Dystopian Fiction</a>"));
+        assertEquals(1,choices.length());
+        assertEquals("Science Fiction",choices.getJSONObject(0).getString("group"));
+        assertEquals("825",choices.getJSONObject(0).getString("id"));
+        assertThrows(IOException.class,()->CategoryDirectory.parse(Jsoup.parse("<title>Checking your browser</title>")));
     }
 
     @Test public void failedOrderedRequestCannotBecomeKeywordOrUnsortedResults() throws Exception {
         NativeCategories source=new NativeCategories(url->{throw new IOException("offline");});
-        Browse.Request req=new Browse.Request("","science-fiction","popular",1,20);
+        Browse.Request req=new Browse.Request("","/category/123/Science-Fiction","popular",1,20);
         assertThrows(IOException.class,()->new Browse(req).categoryPage(req,source));
         assertThrows(IOException.class,()->NativeCategories.parse(Jsoup.parse(
                 "<select name=order><option value=popular selected>Most Popular</option></select>"+CARD),1,"date"));

@@ -86,17 +86,15 @@ public class BrowseTest {
         SourceApi.Session session=new SourceApi.Session("z-library.gy","1","example_key");
         String html="""
             <div id="searchResultBox">
-              <div class="resItemBoxBooks" data-book_id="5">
-                <h3 itemprop="name">山水</h3><a itemprop="author">林</a>
-                <div data-isbn="9781234567890"></div>
-                <img class="cover" data-src="https://example.invalid/untrusted">
-                <div class="property__file"><span class="property_value">EPUB, 2 MB</span></div>
-              </div>
-            </div><span class="page-item" aria-current="page">2</span><a rel="next"></a>
+              <z-bookcard id="5" isbn="9781234567890" filesize="2 MB" extension="EPUB">
+                <div slot="title">山水</div><div slot="author">林</div>
+                <img src="http://example.invalid/untrusted">
+              </z-bookcard>
+            </div><div class="pagination"><span class="active">2</span></div><a rel="next"></a>
             """;
-        Browse.Page page=Browse.parseCategory(Jsoup.parse(html),2);
+        Browse.Page page=NativeCategories.parse(Jsoup.parse(html),2,"");
         assertTrue(page.more);
-        assertThrows(IOException.class,()->Browse.parseCategory(Jsoup.parse(html),1));
+        assertThrows(IOException.class,()->NativeCategories.parse(Jsoup.parse(html),1,""));
         SourceApi.Book listing=page.books.get(0);
         assertTrue(listing.readable());
         assertFalse(listing.supported());
@@ -132,7 +130,7 @@ public class BrowseTest {
     }
 
     @Test public void chinesePreferenceIsStableAndDoesNotHideOtherLanguages() throws Exception {
-        Browse.Request q=new Browse.Request("","history","",1,20,"prefer");
+        Browse.Request q=new Browse.Request("","/category/124/History","",1,20,"prefer");
         List<SourceApi.Book> rows=new ArrayList<>();
         for (String name:List.of("English","Chinese","Japanese","zh-Hant","繁體中文","Chinese Simplified"))
             rows.add(new SourceApi.Book(book(rows.size()+1).put("language",name)));
@@ -141,13 +139,13 @@ public class BrowseTest {
         for (SourceApi.Book b:page.books) ids.add(b.id);
         assertEquals(List.of("2","4","5","6","1","3"),ids);
         assertFalse(page.more);
-        assertThrows(IllegalArgumentException.class,()->new Browse.Request("","history","",1,20,"bad"));
+        assertThrows(IllegalArgumentException.class,()->new Browse.Request("","/category/124/History","",1,20,"bad"));
     }
 
     @Test public void strictLanguagePagesResumeAfterSparseOrEmptyChunks() throws Exception {
-        Browse.Request first=new Browse.Request("","history","",1,10,"zh");
-        Browse.Request second=new Browse.Request("","history","",2,10,"zh");
-        Browse.Request third=new Browse.Request("","history","",3,10,"zh");
+        Browse.Request first=new Browse.Request("","/category/124/History","",1,10,"zh");
+        Browse.Request second=new Browse.Request("","/category/124/History","",2,10,"zh");
+        Browse.Request third=new Browse.Request("","/category/124/History","",3,10,"zh");
         Browse cursor=new Browse(first);
         List<Integer> calls=new ArrayList<>();
         Browse.Loader loader=n->{
@@ -168,7 +166,7 @@ public class BrowseTest {
         assertFalse(last.more);
         assertEquals("9",last.books.get(0).id);
         assertTrue(cursor.read(second,loader).more);
-        assertEquals(2,cursor.read(new Browse.Request("","history","",1,20,"zh"),loader).books.size());
+        assertEquals(2,cursor.read(new Browse.Request("","/category/124/History","",1,20,"zh"),loader).books.size());
         assertEquals(9,calls.size());
     }
 

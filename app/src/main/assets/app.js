@@ -113,7 +113,7 @@ function hero(b){
 function genreButton(name,act,active=false){
   const key=act==='genre'?'genre':'category'
   return `<button class="genre-tile ${active?'active':''}" data-act="${act}" data-${key}="${esc(name)}"
-    ${act==='findGenre'?'':`aria-pressed="${active}"`}>${icon(genreIcon[name]||'tag')}${esc(name||'全部')}</button>`
+    aria-pressed="${active}">${icon(genreIcon[name]||'tag')}${esc(name||'全部')}</button>`
 }
 function categoriesPanel(){
   return ['',...genreNames()].map(t=>genreButton(t,'filter',t===category)).join('')
@@ -224,37 +224,26 @@ function renderUpdate(){
     ${phase==='loading'?bar(progress):''}
     ${action?`<button class="primary full" data-act="${action}">${icon(pic)}${label}</button>`:''}`
 }
-// Public Z-Library directory paths are independent of local shelf tags.
-const directory={
-  科幻:'science-fiction',侦探小说:'detective-fiction',严肃文学:'literary-fiction',
-  悬疑:'mystery',奇幻:'fantasy',历史小说:'historical-fiction',
-  惊悚:'thriller',言情小说:'romance',武侠:'wuxia',
-  古典文学:'classics',散文随笔:'essays',诗歌:'poetry',
-  戏剧:'drama',传记:'biography',非虚构:'nonfiction',
-  儿童文学:'children-s-literature',历史:'history',文学:'literature',
-  心理学:'psychology',哲学:'philosophy',艺术:'art'
-}
-const categoryName=slug=>Object.keys(directory).find(name=>directory[name]===slug)
-const remoteTiles=names=>names.map(name=>genreButton(name,'findGenre')).join('')
+const categoryName=sourceDirectory.nameOf
 function drawHistory(){
   const panel=$('#recent')
   if(!panel)return
-  const items=state.recent||[]
+  const items=(state.recent||[]).map((item,index)=>({...item,index,category:sourceDirectory.resolve(item.category)}))
+    .filter(item=>item.category!==null)
   panel.hidden=!items.length
   panel.innerHTML=items.length?`<div class="row heading"><h2>最近搜索</h2>
     ${btn('clearHistory','trash','清空搜索历史')}</div>
-    <div class="recent-list">${items.map(({q,category},i)=>
+    <div class="recent-list">${items.map(({q,category,index:i})=>
       `<button data-act="repeatSearch" data-index="${i}">${icon(category?'tag':'search')}<span>${esc(categoryName(category)||q)}</span></button>`).join('')}</div>`:''
 }
 function rememberSearch(q,category){
   if(!q&&!category)return
-  state.recent=[{q,category},...(state.recent||[]).filter(item=>
-    item.category!==category||item.q.toLowerCase()!==q.toLowerCase())].slice(0,10)
+  state.recent=[{q,category,name:categoryName(category)},...(state.recent||[]).filter(item=>
+    sourceDirectory.resolve(item.category)!==category||item.q.toLowerCase()!==q.toLowerCase())].slice(0,10)
   save()
   drawHistory()
 }
 function source(){
-  const targets=remoteTiles(Object.keys(directory).slice(0,6))
   $('#view').innerHTML=`<div class="sources">
     <section class="connect">
       <div class="source-title"><h2>Z-Library</h2>
@@ -265,9 +254,9 @@ function source(){
         <button class="icon round" aria-label="搜索书源" type="submit">${icon('forward')}</button>
       </form>
       <section id="recent" hidden></section>
-      <div class="row heading"><h2>按分类找书</h2>${btn('allGenres','grid','所有分类')}</div>
-      <div class="tiles">${targets}</div>
+      <div id="remote-directory"></div>
     </section></div>`
+  sourceDirectory.mount()
   drawHistory()
   catalog.mount()
   $('#remote').onsubmit=e=>{e.preventDefault();connect($('#query').value)}
@@ -275,6 +264,14 @@ function source(){
 function connect(q,login=false,{category='',order='',page=1,reuse=false}={}){
   if(catalog.busy())return
   keyword=q.trim()
+  if(!login&&!category&&/^https?:\/\//i.test(keyword)){
+    const link=sourceDirectory.fromLink(keyword)
+    if(!link)return notify('请使用原站分类链接或书名')
+    category=link.path
+    order=link.order
+    keyword=''
+    if($('#query'))$('#query').value=''
+  }
   if(!login && !keyword && !category)return
   if(!state.sourceOpened){
     state.sourceOpened=true
@@ -344,13 +341,13 @@ document.addEventListener('click',e=>{
       $('#selected').textContent=(chosen||automaticGenres(editing)).join('、')
       return
     }
-    case 'allGenres':return modal('按分类找书',`<div class="tiles">${remoteTiles(Object.keys(directory))}</div>`)
-    case 'findGenre':
-      dismiss()
-      return connect('',false,{category:directory[el.dataset.category]})
+    case 'allGenres':return sourceDirectory.open()
+    case 'upDirectory':return sourceDirectory.up()
+    case 'refreshDirectory':return sourceDirectory.request()
+    case 'openGenre':case 'findGenre':return sourceDirectory.choose(el.dataset.key,act==='openGenre')
     case 'repeatSearch':{
       const item=state.recent[+el.dataset.index]
-      return connect(item.q,false,{category:item.category})
+      return connect(item.q,false,{category:sourceDirectory.resolve(item.category)})
     }
     case 'clearHistory':
       delete state.recent
@@ -387,6 +384,7 @@ function back(){
   if(closeNote())return
   if(catalog.back())return
   if($('#update-panel') && $('#sheet .version'))return preferences()
+  if(sourceDirectory.up())return
   if(!$('#shade').hidden)return dismiss()
   if(reader.classList.contains('quiet'))return setImmersive(false)
   if(!reader.hidden)return closeBook()
