@@ -18,16 +18,20 @@ public class NativeCategoriesTest {
         </div></div><script>var pagerOptions = { pagesTotal: 2, };</script>
         """;
 
-    @Test public void dystopianCategoryUsesRealPathAndCarriesLanguageAndOrderAcrossPages() throws Exception {
+    @Test public void parentCategoryCarriesLanguageAndOrderAcrossPages() throws Exception {
         List<String> calls=new ArrayList<>();
         NativeCategories source=new NativeCategories(url->{
             calls.add(url);
-            return Jsoup.parse(calls.size()==1?CARD:CARD.replace("41","42"));
+            if (url.endsWith("/categories")) return Jsoup.parse("""
+                    <a href="/category/123/Science-Fiction">Science Fiction</a>
+                    <a href="/category/825/Science-Fiction-Dystopian-Fiction">Dystopian Fiction</a>
+                    """);
+            return Jsoup.parse(calls.size()==2?CARD:CARD.replace("41","42"));
         });
-        Browse.Request req=new Browse.Request("","dystopian-fiction","date",1,10,"zh");
+        Browse.Request req=new Browse.Request("","science-fiction","date",1,10,"zh");
         Browse.Page page=new Browse(req).categoryPage(req,source);
-        String first="https://z-library.biz/category/825/Science-Fiction-Dystopian-Fiction?order=date&languages%5B%5D=chinese";
-        assertEquals(List.of(first,first+"&page=2"),calls);
+        String first="https://z-library.biz/category/123/Science-Fiction?order=date&languages%5B%5D=chinese";
+        assertEquals(List.of(NativeCategories.SITE+"/categories",first,first+"&page=2"),calls);
         assertEquals(2,page.books.size());
         assertFalse(page.more);
         SourceApi.Book listing=page.books.get(0);
@@ -58,13 +62,10 @@ public class NativeCategoriesTest {
         assertThrows(IllegalArgumentException.class,()->new Browse.Request("科幻","science-fiction","date",1,20));
     }
 
-    @Test public void parentLinkAlsoWorksWhenTheIndexIsUnavailable() throws Exception {
-        NativeCategories source=new NativeCategories(url->{
-            if (url.endsWith("/categories")) throw new IOException("unavailable");
-            assertTrue(url.endsWith(NativeCategories.DYSTOPIAN));
-            return Jsoup.parse("<a href='/category/111/Science-Fiction'>Science Fiction</a>");
-        });
-        assertEquals("/category/111/Science-Fiction",source.path("science-fiction"));
+    @Test public void childCannotStandInForMissingParent() {
+        NativeCategories source=new NativeCategories(url->Jsoup.parse(
+                "<a href='/category/825/Science-Fiction-Dystopian-Fiction'>Dystopian Fiction</a>"));
+        assertThrows(IOException.class,()->source.path("science-fiction"));
     }
 
     @Test public void failedOrderedRequestCannotBecomeKeywordOrUnsortedResults() throws Exception {

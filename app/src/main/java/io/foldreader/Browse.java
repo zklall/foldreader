@@ -91,7 +91,7 @@ final class Browse {
                 Page first=source.load(path,request,1);
                 directoryLoader=n->n==1?first:source.load(path,request,n);
             } catch (IOException unavailable) {
-                if (!request.order.isEmpty() || request.category.equals("dystopian-fiction")) throw unavailable;
+                if (!request.order.isEmpty()) throw unavailable;
                 directoryLoader=n->category(request.category,n);
             }
         }

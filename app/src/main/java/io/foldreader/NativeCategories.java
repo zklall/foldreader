@@ -10,7 +10,6 @@ import org.jsoup.nodes.Element;
 /** Public category metadata only. Login and file requests always use SourceApi. */
 final class NativeCategories {
     static final String SITE="https://z-library.biz";
-    static final String DYSTOPIAN="/category/825/Science-Fiction-Dystopian-Fiction";
     private static final Pattern PATH=Pattern.compile("/category/[1-9][0-9]{0,7}/([a-zA-Z0-9_-]{1,150})/?");
     private static final Pattern BOOK=Pattern.compile("/book/([1-9][0-9]{0,19})/([a-zA-Z0-9_-]{1,128})(?:/.*)?");
     private static final Pattern PAGES=Pattern.compile("pagesTotal[\"']?\\s*:\\s*([0-9]{1,8})");
@@ -20,7 +19,6 @@ final class NativeCategories {
 
     NativeCategories(Reader reader) {
         this.reader=reader;
-        paths.put("dystopian-fiction",DYSTOPIAN);
     }
 
     private void index(Document doc) {
@@ -49,15 +47,7 @@ final class NativeCategories {
     }
 
     String path(String slug) throws Exception {
-        if (match(slug)==null) {
-            try {
-                index(reader.load(SITE+"/categories"));
-            } catch (IOException e) {
-                if (!slug.equals("science-fiction")) throw e;
-            }
-            // The dystopian page also publishes a breadcrumb for its parent.
-            if (slug.equals("science-fiction") && match(slug)==null) index(reader.load(SITE+DYSTOPIAN));
-        }
+        if (match(slug)==null) index(reader.load(SITE+"/categories"));
         if (match(slug)==null) throw new IOException("原站未提供这个分类的入口");
         return match(slug);
     }
