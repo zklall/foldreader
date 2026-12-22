@@ -62,6 +62,7 @@ const paths={
   star:['M12 1L15 9 23 9 17 14 19 22 12 17 5 22 7 14 1 9 9 8ZM12 6L10 10 5 10 9 13 8 18 12 15 16 18 15 13 19 10 14 10Z','M12 3L18 20 3 9H21L6 20Z']
 }
 const genreIcon={
+  悬疑:'eye',惊悚:'mask',传记:'user',非虚构:'news',历史:'scroll',文学:'book',心理学:'heart',哲学:'mountain',艺术:'feather',
   '':'grid',自动分类:'auto',科幻:'planet',侦探小说:'search',严肃文学:'feather',悬疑惊悚:'eye',
   奇幻:'castle',历史小说:'time',言情小说:'heart',武侠:'sword',古典文学:'scroll',散文随笔:'leaf',
   诗歌:'mountain',戏剧:'mask',传记回忆录:'user',纪实文学:'news',儿童文学:'star'

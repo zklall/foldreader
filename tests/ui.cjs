@@ -51,7 +51,7 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
   install:()=>window.installed=true
  }
  window.Device={
-  books:()=>localStorage.fixture||'[]',source:(query,login)=>window.last=[query,login],
+  books:()=>localStorage.fixture||'[]',source:(query,login,category)=>window.last=category?[query,login,category]:[query,login],
   pick(){window.picked=true},clearSession(){window.cleared=true},exit(){},
   remove(id){localStorage.fixture=JSON.stringify(JSON.parse(localStorage.fixture).filter(b=>b.id!==id))}
  }})
@@ -165,7 +165,7 @@ const excerpt=`船到北岸的时候，雨刚好停了。渡口旁边有间修�
  await snap('phoneSource')
  assert.equal(await page.locator('input[type=url]').count(),0)
  await page.click('[data-act=findGenre][data-category=科幻]')
- assert.deepEqual(await evalPage('last'),['科幻',false])
+ assert.deepEqual(await evalPage('last'),['',false,'science-fiction'])
  await click('logout')
  await click('dismiss')
  await click('shelf')

@@ -3,6 +3,8 @@
 window.catalog=(()=>{
   const root=$('#catalog'), wide=matchMedia('(min-width:600px)')
   let ticket,rows=[],selected=-1,format='',pending=-1,visible=[],query='',loading=false
+  let category='',order='',page=1,limit=20,more=false
+  const orders={'':'默认',popular:'最受欢迎',date:'最近添加'}
   const labels={chinese:'中文',zh:'中文',english:'英文',en:'英文',japanese:'日文',ja:'日文',french:'法文',german:'德文'}
   const language=b=>labels[b.language?.toLowerCase()]||b.language
   const valid=v=>v && v!=='0'
@@ -18,11 +20,36 @@ window.catalog=(()=>{
   const phases={search:'正在搜索',switch:'正在切换书源',login:'正在重新登录',
     prepare:'正在获取下载链接',download:'正在下载',import:'正在入架',cover:'正在保存封面'}
   let task
+  function fisherman(){
+    return `<svg class="fisherman" viewBox="0 0 158 80" aria-hidden="true">
+      <g fill="#456c63" opacity=".52">
+        <path d="M2 60Q40 59 77 60L40 61ZM14 63L64 62 40 64ZM58 65L87 64 76 66Z"/>
+        <path d="M5 52Q22 56 61 54Q77 54 90 47L81 57Q66 63 22 59Q12 58 5 52" fill="#203d36" opacity=".23"/>
+      </g>
+      <g fill="#233c35">
+        <path d="M4 49Q37 54 73 50Q85 49 92 43L83 54Q77 59 27 57Q14 57 4 49Z"/>
+        <path d="M16 51Q18 36 27 36L42 35Q49 36 51 52L43 53Q44 42 38 39Q42 44 40 52Z"/>
+        <path d="M34 38Q27 39 25 50M27 38Q21 40 20 49" fill="none" stroke="#f5efdf" opacity=".58"/>
+        <path d="M13 51L14 30 15 51ZM54 51Q56 42 59 38L61 34 65 34 67 42 71 46 69 51Z"/>
+        <path d="M60 31Q63 27 66 31L65 35 61 35ZM55 32L63 26 72 32 64 31Z"/>
+        <path d="M11 32L17 32 18 38 15 40 11 39Z" fill="#ad503a"/>
+        <g class="cast">
+          <path d="M61 37L70 39 76 36 76 38 70 43 61 41Z"/>
+          <path d="M66 40Q107 23 130 26Q105 25 66 42Z"/>
+        </g>
+      </g>
+      <path class="silk" d="M130 26Q131 42 130 59" stroke="#394c46" stroke-width=".72" fill="none"/>
+      <g fill="none" stroke="#386b61" stroke-width=".8">
+        <ellipse class="ripple" cx="130" cy="59" rx="24" ry="4"/>
+        <ellipse class="ripple echo" cx="130" cy="59" rx="24" ry="4"/>
+      </g>
+    </svg>`
+  }
   function begin(phase){
     stop()
     const el=document.createElement('div')
-    el.className='voyage'
-    el.innerHTML=`<div class="river" role="progressbar"><i></i></div>
+    el.className=loading?'voyage fishing':'voyage'
+    el.innerHTML=`<div class="river" role="progressbar"><i></i>${loading?fisherman():''}</div>
       <div class="voyage-label"><strong role="status"></strong><span></span><b></b></div>
       <button class="resume-task" aria-label="${loading?'查看搜索进度':'查看下载进度'}"></button>`
     el.querySelector('button').onclick=()=>{
@@ -34,8 +61,7 @@ window.catalog=(()=>{
       if(pending>=0)select(pending)
       else mount()
     }
-    const start=Date.now()
-    task={el,start,changed:start,phase,bytes:0,total:0,timer:setInterval(update,1000)}
+    task={el,changed:Date.now(),phase,bytes:0,total:0,timer:setInterval(update,1000)}
     mount()
   }
   function stop(){
@@ -60,7 +86,7 @@ window.catalog=(()=>{
     update()
   }
   function update(){
-    const {el,phase,bytes,total,start,changed}=task
+    const {el,phase,bytes,total,changed}=task
     const age=Math.floor((Date.now()-changed)/1000)
     const stalled=age>=8&&['download','prepare','search'].includes(phase)
     const label=stalled?(phase==='download'?'等待数据':'等待书源响应'):phases[phase]
@@ -68,20 +94,18 @@ window.catalog=(()=>{
     const known=downloading&&total>0
     const ratio=known?Math.min(1,bytes/total):0
     const value=known?Math.floor(ratio*100)+'%':''
-    const elapsed=Math.floor((Date.now()-start)/1000)
     const detail=downloading?amount(bytes)+(known?' / '+amount(total):''):''
-    const time=elapsed?(stalled?age:elapsed)+' 秒':''
     const title=pending>=0&&(root.hidden||selected!==pending)?rows[pending].title:''
     const write=(selector,text)=>{
       const node=el.querySelector(selector)
       if(node.textContent!==text)node.textContent=text
     }
     write('strong',label)
-    write('span',stalled&&known?time:title||detail)
-    write('b',value||(downloading&&title&&!stalled?detail:time))
+    write('span',title||detail)
+    write('b',value||(downloading&&title?detail:''))
     const river=el.querySelector('.river')
     river.setAttribute('aria-label',label)
-    river.setAttribute('aria-valuetext',[value,detail].filter(Boolean).join(' ')||time)
+    river.setAttribute('aria-valuetext',[value,detail].filter(Boolean).join(' ')||label)
     if(known)river.setAttribute('aria-valuenow',Math.floor(ratio*100))
     else river.removeAttribute('aria-valuenow')
     river.style.setProperty('--position',ratio*100+'%')
@@ -117,9 +141,12 @@ window.catalog=(()=>{
           ${b.saved?`<em>${icon('check')}已入架</em>`:''}</span>
       </span>${icon('next')}</button>`
   }
-  function searching(id,text){
+  function searching(id,text,slug='',sort='',number=1,count=20){
+    if(query!==text||category!==slug||order!==sort)format=''
+    category=slug;order=sort;page=number;limit=count;more=false
+    if(page===1)rememberSearch(text,slug)
     $('#toast').hidden=true
-    ticket=id;query=text;rows=[];selected=pending=-1;format='';visible=[];loading=true
+    ticket=id;query=text;rows=[];selected=pending=-1;visible=[];loading=true
     document.activeElement?.blur()
     $('#app').inert=$('#nav').inert=true
     root.hidden=false
@@ -128,13 +155,13 @@ window.catalog=(()=>{
     root.innerHTML=`<div class="catalog-list">
       <div class="catalog-tools">
         <div class="row"><button class="icon" data-return aria-label="返回书源">${icon('back')}</button>
-          <form class="input">${icon('search')}<input type="search" required aria-label="搜书名或作者" value="${esc(text)}">
+          <form class="input">${icon('search')}<input type="search" required aria-label="搜书名或作者" value="${esc(text)}" placeholder="${esc(categoryName(slug)||'搜书名或作者')}">
             <button class="icon" aria-label="重新搜索">${icon('forward')}</button></form>
         </div>
         <div class="formats"></div>
       </div>
       <div class="editions" role="region" aria-label="搜索结果"></div>
-      </div><section class="book-info" aria-label="书籍详情" hidden></section>`
+      <div class="paging" hidden></div></div><section class="book-info" aria-label="书籍详情" hidden></section>`
     begin('search')
     root.querySelector('form').onsubmit=e=>{
       e.preventDefault()
@@ -142,21 +169,41 @@ window.catalog=(()=>{
       if(q)connect(q)
     }
   }
-  function results(id,items){
+  function results(id,items,hasMore=false){
     if(id!==ticket||!loading)return
     stop();loading=false
     if(root.hidden)return close()
-    rows=items
-    list()
+    rows=items;more=hasMore
+    paging();list()
+  }
+  function paging(){
+    const panel=root.querySelector('.paging')
+    panel.hidden=false
+    panel.innerHTML=`<button data-menu="limit" aria-label="每页数量">${icon('list')}${limit} 本</button>
+      <div class="page-turn">
+      <button class="icon" data-turn="-1" aria-label="上一页" ${page===1?'disabled':''}>${icon('back')}</button>
+      <span aria-live="polite">第 ${page} 页</span>
+      <button class="icon" data-turn="1" aria-label="下一页" ${more?'':'disabled'}>${icon('next')}</button>
+      </div>
+      ${category?`<span class="topic">${icon('tag')}${esc(categoryName(category))}</span>`:
+        `<button data-menu="order" aria-label="排序">${icon('filter')}${orders[order]}</button>`}`
+  }
+  function menu(key){
+    const options=key==='limit'?[10,20,30,50].map(n=>[n,`每页 ${n} 本`]):Object.entries(orders)
+    const popup=document.createElement('div')
+    popup.className='catalog-menu'
+    popup.innerHTML=`<div class="ink-options pick-${key}">${options.map(([v,label])=>
+      `<button data-pick="${key}" data-value="${v}" aria-pressed="${v===(key==='limit'?limit:order)}">${label}${icon('check')}</button>`).join('')}</div>`
+    root.querySelector('.catalog-list').append(popup)
   }
   function list(){
     selected=-1
-    const formats=['','EPUB','PDF','TXT'].filter(f=>!f||rows.some(b=>b.format===f))
+    const formats=['','EPUB','PDF','TXT'].filter(f=>!f||format===f||rows.some(b=>b.format===f))
     visible=rows.map((b,i)=>i).filter(i=>!format||rows[i].format===format)
     root.querySelector('.formats').innerHTML=rows.length?formats.map(f=>
       `<button data-format="${f}" aria-pressed="${f===format}">${f||'全部'}<span>${f?rows.filter(b=>b.format===f).length:rows.length}</span></button>`).join(''):''
     const list=root.querySelector('.editions')
-    list.innerHTML=visible.map(row).join('')||`<div class="empty">${icon('search')}<p>未找到可阅读的版本</p></div>`
+    list.innerHTML=visible.map(row).join('')||`<div class="empty">${icon('search')}<p>${format?`本页没有 ${format} 版本`:page>1?'已到末页':'未找到可阅读的版本'}</p></div>`
     list.scrollTop=0
     root.classList.remove('inspecting')
     root.querySelector('.book-info').hidden=true
@@ -196,6 +243,12 @@ window.catalog=(()=>{
   function action(){
     const b=rows[selected]
     if(!b){mount();return}
+    if(b.resolved===false){
+      root.querySelector('.book-action').innerHTML=b.loaded===false?
+        `<button class="primary" data-editions>${icon('search')}查找其他版本</button>`:''
+      mount()
+      return
+    }
     const text=b.saved?'打开阅读':b.failed?'下载失败，重试':'下载到书架'
     root.querySelector('.book-action').innerHTML=`<button class="primary" data-save ${pending===selected?'hidden':''} ${pending>=0?'disabled':''}>
       ${icon(b.saved?'book':'download')}${text}</button>`
@@ -228,7 +281,10 @@ window.catalog=(()=>{
     if(expired){close();render();return}
     if(root.hidden)return close()
     if(rows.length)action()
-    else root.querySelector('.editions').innerHTML=`<div class="empty"><p>搜索失败</p><button class="primary" data-retry>重试</button></div>`
+    else {
+      paging()
+      root.querySelector('.editions').innerHTML=`<div class="empty"><p>搜索失败</p><button class="primary" data-retry>重试</button></div>`
+    }
   }
   function close(){
     root.hidden=true
@@ -241,6 +297,8 @@ window.catalog=(()=>{
   }
   function back(){
     if(root.hidden)return false
+    const popup=root.querySelector('.catalog-menu')
+    if(popup){popup.remove();return true}
     if(!wide.matches&&selected>=0){
       root.classList.remove('inspecting')
       root.querySelector('.book-info').hidden=true
@@ -252,12 +310,25 @@ window.catalog=(()=>{
   root.addEventListener('click',e=>{
     e.stopPropagation()
     const el=e.target.closest('button')
+    if(e.target.closest('.catalog-menu'))root.querySelector('.catalog-menu').remove()
     if(!el)return
     const d=el.dataset
     if('return' in d)return back()
+    if('menu' in d){if(!busy())menu(d.menu);return}
+    if('pick' in d){
+      if(d.pick==='limit'){
+        if(+d.value===limit)return
+        state.resultLimit=+d.value;save()
+        return connect(query,false,{category,order,reuse:true})
+      }
+      if(d.value!==order)connect(query,false,{order:d.value})
+      return
+    }
+    if('turn' in d)return connect(query,false,{category,order,page:page+Number(d.turn),reuse:true})
+    if('editions' in d)return connect(rows[selected].title)
     if('format' in d){format=d.format;list();return}
     if('edition' in d)return select(+d.edition)
-    if('retry' in d)return connect(query)
+    if('retry' in d)return connect(query,false,{category,order,page,reuse:true})
     if('reload' in d){delete rows[selected].loaded;select(selected);return}
     if('save' in d&&pending<0&&selected>=0){
       const id=rows[selected].saved

@@ -224,8 +224,37 @@ function renderUpdate(){
     ${phase==='loading'?bar(progress):''}
     ${action?`<button class="primary full" data-act="${action}">${icon(pic)}${label}</button>`:''}`
 }
+// Public Z-Library directory paths are independent of local shelf tags.
+const directory={
+  科幻:'science-fiction',侦探小说:'detective-fiction',严肃文学:'literary-fiction',
+  悬疑:'mystery',奇幻:'fantasy',历史小说:'historical-fiction',
+  惊悚:'thriller',言情小说:'romance',武侠:'wuxia',
+  古典文学:'classics',散文随笔:'essays',诗歌:'poetry',
+  戏剧:'drama',传记:'biography',非虚构:'nonfiction',
+  儿童文学:'children-s-literature',历史:'history',文学:'literature',
+  心理学:'psychology',哲学:'philosophy',艺术:'art'
+}
+const categoryName=slug=>Object.keys(directory).find(name=>directory[name]===slug)
+const remoteTiles=names=>names.map(name=>genreButton(name,'findGenre')).join('')
+function drawHistory(){
+  const panel=$('#recent')
+  if(!panel)return
+  const items=state.recent||[]
+  panel.hidden=!items.length
+  panel.innerHTML=items.length?`<div class="row heading"><h2>最近搜索</h2>
+    ${btn('clearHistory','trash','清空搜索历史')}</div>
+    <div class="recent-list">${items.map(({q,category},i)=>
+      `<button data-act="repeatSearch" data-index="${i}">${icon(category?'tag':'search')}<span>${esc(categoryName(category)||q)}</span></button>`).join('')}</div>`:''
+}
+function rememberSearch(q,category){
+  if(!q&&!category)return
+  state.recent=[{q,category},...(state.recent||[]).filter(item=>
+    item.category!==category||item.q.toLowerCase()!==q.toLowerCase())].slice(0,10)
+  save()
+  drawHistory()
+}
 function source(){
-  const targets=genres.slice(0,6).map(([name])=>genreButton(name,'findGenre')).join('')
+  const targets=remoteTiles(Object.keys(directory).slice(0,6))
   $('#view').innerHTML=`<div class="sources">
     <section class="connect">
       <div class="source-title"><h2>Z-Library</h2>
@@ -235,22 +264,24 @@ function source(){
       <form id="remote" class="input">${icon('search')}<input id="query" type="search" aria-label="搜索书源" placeholder="搜书名或作者" value="${esc(keyword)}">
         <button class="icon round" aria-label="搜索书源" type="submit">${icon('forward')}</button>
       </form>
+      <section id="recent" hidden></section>
       <div class="row heading"><h2>按分类找书</h2>${btn('allGenres','grid','所有分类')}</div>
       <div class="tiles">${targets}</div>
     </section></div>`
+  drawHistory()
   catalog.mount()
   $('#remote').onsubmit=e=>{e.preventDefault();connect($('#query').value)}
 }
-function connect(q,login=false){
+function connect(q,login=false,{category='',order='',page=1,reuse=false}={}){
   if(catalog.busy())return
   keyword=q.trim()
-  if(!login && !keyword)return
+  if(!login && !keyword && !category)return
   if(!state.sourceOpened){
     state.sourceOpened=true
     save()
     render()
   }
-  Device.source(keyword,login)
+  Device.source(keyword,login,category,order,page,state.resultLimit||20,reuse)
 }
 function genrePicker(){
   return ['自动分类',...genreNames()].map(name=>genreButton(name,'genre',name==='自动分类'?!chosen:chosen?.includes(name))).join('')
@@ -312,10 +343,18 @@ document.addEventListener('click',e=>{
       $('#selected').textContent=(chosen||automaticGenres(editing)).join('、')
       return
     }
-    case 'allGenres':return modal('按分类找书',`<div class="tiles">${genres.map(([name])=>genreButton(name,'findGenre')).join('')}</div>`)
+    case 'allGenres':return modal('按分类找书',`<div class="tiles">${remoteTiles(Object.keys(directory))}</div>`)
     case 'findGenre':
-      dismiss();$('#query').value=el.dataset.category
-      return connect(el.dataset.category)
+      dismiss()
+      return connect('',false,{category:directory[el.dataset.category]})
+    case 'repeatSearch':{
+      const item=state.recent[+el.dataset.index]
+      return connect(item.q,false,{category:item.category})
+    }
+    case 'clearHistory':
+      delete state.recent
+      keyword=$('#query').value=''
+      save();return drawHistory()
     case 'online':keyword=keyword.trim().replace(/^#/,'')||category;tab='source';return render()
     case 'login':return connect('',true)
     case 'logout':return modal('清除登录和已保存的密码？',`<button class="primary full" data-act="clear">${icon('logout')}确认清除</button>`)

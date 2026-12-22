@@ -148,32 +148,77 @@ final class SourceApi {
         // Only presentation fields cross into the local reader. Keep IDs, hashes and URLs native.
         JSONObject display(boolean detail) throws JSONException {
             JSONObject data = new JSONObject().put("title",title).put("author",author)
-                    .put("format",format.toUpperCase(Locale.ROOT)).put("cover",!cover.isEmpty())
+                    .put("resolved",supported()).put("format",format.toUpperCase(Locale.ROOT)).put("cover",!cover.isEmpty())
                     .put("year",year).put("publisher",publisher).put("size",size).put("language",language);
             if (detail) data.put("tags",new JSONArray(tags)).put("pages",pages).put("isbn",isbn)
                     .put("description",description.substring(0,Math.min(description.length(),12000)));
             return data;
         }
+        boolean readable() {
+            return id.matches("[1-9][0-9]{0,19}") && !title.isEmpty() && format.matches("epub|pdf|txt");
+        }
         boolean supported() {
-            return id.matches("[1-9][0-9]{0,19}") && hash.matches("[A-Za-z0-9_-]{1,128}")
-                    && !title.isEmpty() && format.matches("epub|pdf|txt");
+            return readable() && hash.matches("[A-Za-z0-9_-]{1,128}");
         }
     }
 
     List<Book> search(Session session, String query) throws Exception {
-        Map<String,String> form = new LinkedHashMap<>();
-        form.put("message", query);
-        form.put("page", "1");
-        form.put("limit", "50");
-        JSONObject reply = transport.call(session.host,"book/search",form,session);
-        JSONArray items = reply.getJSONArray("books");
-        List<Book> books = new ArrayList<>();
-        for (int i=0; i<items.length() && books.size()<50; i++) {
+        return searchPage(session,query,1,"").books;
+    }
+
+    Browse.Page searchPage(Session session,String query,int page,String order) throws Exception {
+        Map<String,String> form=new LinkedHashMap<>();
+        form.put("message",query);
+        form.put("page",Integer.toString(page));
+        form.put("limit","50");
+        if (!order.isEmpty()) form.put("order",order);
+        form.put("extensions[0]","epub");
+        form.put("extensions[1]","pdf");
+        form.put("extensions[2]","txt");
+        JSONObject reply=transport.call(session.host,"book/search",form,session);
+        JSONArray items=reply.getJSONArray("books");
+        List<Book> books=new ArrayList<>();
+        for (int i=0; i<items.length(); i++) {
             if (items.optJSONObject(i)==null) continue;
-            Book b = new Book(items.getJSONObject(i));
-            if (b.supported()) books.add(b);
+            Book book=new Book(items.getJSONObject(i));
+            if (book.supported()) books.add(book);
         }
-        return books;
+        JSONObject meta=reply.optJSONObject("pagination");
+        if (meta==null) meta=reply;
+        int pages=meta.optInt("totalPages",meta.optInt("pages",-1));
+        int total=meta.optInt("total",-1);
+        int limit=meta.optInt("limit",50);
+        boolean uncertain=!meta.has("hasNext") && pages<0 && total<0;
+        boolean more=meta.optBoolean("hasNext",pages>=0 ? page<pages
+                : total<0 || (long)page*limit<total);
+        return new Browse.Page(books,items.length()>0 && more,uncertain);
+    }
+
+    private static String normal(String text) {
+        return text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");
+    }
+
+    // The public catalog has no authenticated download hash. Only use an edition
+    // returned by the signed-in API, never synthesize a hash from a public ID.
+    Book resolve(Session session,Book listing) throws Exception {
+        if (listing.supported()) return listing;
+        String isbn=normal(listing.isbn);
+        Set<String> queries=new LinkedHashSet<>();
+        if (isbn.matches("[0-9]{9}[0-9x]|[0-9]{13}")) queries.add(isbn);
+        queries.add(listing.title);
+        for (String query:queries) {
+            for (Book candidate:search(session,query)) {
+                if (!candidate.format.equals(listing.format)) continue;
+                if (!isbn.isEmpty() && !candidate.isbn.isEmpty()) {
+                    if (isbn.equals(normal(candidate.isbn))) return candidate;
+                    continue;
+                }
+                if (normal(listing.title).equals(normal(candidate.title)) &&
+                        (listing.id.equals(candidate.id) || (!listing.author.isEmpty() &&
+                                normal(listing.author).equals(normal(candidate.author))))) return candidate;
+            }
+        }
+        throw new IOException("未找到对应版本");
     }
 
     Book details(Session session, Book book) throws Exception {

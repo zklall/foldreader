@@ -236,10 +236,14 @@ public final class MainActivity extends BaseActivity {
             runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
         }
-        @JavascriptInterface public void source(String query, boolean login) {
+        @JavascriptInterface public void source(String query, boolean login, String category, String order,
+                                                 int page, int limit, boolean reuse) {
             runOnUiThread(() -> {
-                if (login) sourceClient.login("");
-                else if (query != null && !query.trim().isEmpty()) sourceClient.search(query.trim());
+                if (login) sourceClient.login(null);
+                else if (query!=null && category!=null && order!=null) {
+                    try { sourceClient.search(new Browse.Request(query,category,order,page,limit),reuse); }
+                    catch (IllegalArgumentException e) { toast("搜索条件无效"); }
+                }
             });
         }
         @JavascriptInterface public void sourceDetails(int batch, int index) {
