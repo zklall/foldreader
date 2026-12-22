@@ -237,11 +237,11 @@ public final class MainActivity extends BaseActivity {
                     .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
         }
         @JavascriptInterface public void source(String query, boolean login, String category, String order,
-                                                 int page, int limit, boolean reuse) {
+                                                 int page, int limit, boolean reuse, String language) {
             runOnUiThread(() -> {
                 if (login) sourceClient.login(null);
-                else if (query!=null && category!=null && order!=null) {
-                    try { sourceClient.search(new Browse.Request(query,category,order,page,limit),reuse); }
+                else if (query!=null && category!=null && order!=null && language!=null) {
+                    try { sourceClient.search(new Browse.Request(query,category,order,page,limit,language),reuse); }
                     catch (IllegalArgumentException e) { toast("搜索条件无效"); }
                 }
             });

@@ -121,7 +121,7 @@ public class BrowseTest {
         assertThrows(IllegalArgumentException.class,()->request(-1,10));
         assertThrows(IllegalArgumentException.class,()->request(1,999));
         assertThrows(IllegalArgumentException.class,()->new Browse.Request("","../","",1,20));
-        assertThrows(IllegalArgumentException.class,()->new Browse.Request("","art","date",1,20));
+        assertThrows(IllegalArgumentException.class,()->new Browse.Request("艺术","art","date",1,20));
         assertThrows(IllegalArgumentException.class,()->new Browse.Request("山水","","unknown",1,20));
         Browse cursor=new Browse(request(1,10));
         assertThrows(IOException.class,()->cursor.read(request(100,10),n->range(1,1,true)));
@@ -129,5 +129,87 @@ public class BrowseTest {
             assertTrue(n<=4);
             return new Browse.Page(List.of(new SourceApi.Book(book(n).put("extension","djvu"))),true);
         }));
+    }
+
+    @Test public void chinesePreferenceIsStableAndDoesNotHideOtherLanguages() throws Exception {
+        Browse.Request q=new Browse.Request("","history","",1,20,"prefer");
+        List<SourceApi.Book> rows=new ArrayList<>();
+        for (String name:List.of("English","Chinese","Japanese","zh-Hant","繁體中文","Chinese Simplified"))
+            rows.add(new SourceApi.Book(book(rows.size()+1).put("language",name)));
+        Browse.Page page=new Browse(q).read(q,n->new Browse.Page(rows,false));
+        List<String> ids=new ArrayList<>();
+        for (SourceApi.Book b:page.books) ids.add(b.id);
+        assertEquals(List.of("2","4","5","6","1","3"),ids);
+        assertFalse(page.more);
+        assertThrows(IllegalArgumentException.class,()->new Browse.Request("","history","",1,20,"bad"));
+    }
+
+    @Test public void strictLanguagePagesResumeAfterSparseOrEmptyChunks() throws Exception {
+        Browse.Request first=new Browse.Request("","history","",1,10,"zh");
+        Browse.Request second=new Browse.Request("","history","",2,10,"zh");
+        Browse.Request third=new Browse.Request("","history","",3,10,"zh");
+        Browse cursor=new Browse(first);
+        List<Integer> calls=new ArrayList<>();
+        Browse.Loader loader=n->{
+            calls.add(n);
+            String lang=n==3||n==9?"Chinese":"English";
+            return new Browse.Page(List.of(new SourceApi.Book(book(n).put("language",lang))),n<9);
+        };
+        Browse.Page result=cursor.read(first,loader);
+        assertEquals(1,result.books.size());
+        assertEquals("3",result.books.get(0).id);
+        assertTrue(result.more);
+        Browse.Page empty=cursor.read(second,loader);
+        assertTrue(empty.books.isEmpty());
+        assertTrue(empty.more);
+        assertEquals(8,calls.size());
+        assertEquals("3",cursor.read(first,loader).books.get(0).id);
+        Browse.Page last=cursor.read(third,loader);
+        assertFalse(last.more);
+        assertEquals("9",last.books.get(0).id);
+        assertTrue(cursor.read(second,loader).more);
+        assertEquals(2,cursor.read(new Browse.Request("","history","",1,20,"zh"),loader).books.size());
+        assertEquals(9,calls.size());
+    }
+
+    @Test public void editionLookupHandlesSeveralIsbnsAndKeepsTheRightLanguage() throws Exception {
+        SourceApi.Session session=new SourceApi.Session("z-library.gy","1","example_key");
+        JSONObject item=book(5).put("language","Chinese").put("isbn","9787536692930");
+        item.remove("hash");
+        SourceApi.Book listing=new SourceApi.Book(item);
+        SourceApi api=new SourceApi((host,path,form,account)->{
+            assertEquals("9787536692930",form.get("message"));
+            JSONArray variants=new JSONArray()
+                    .put(book(1).put("isbn","9787536692930").put("language","English"))
+                    .put(book(2).put("isbn","9787536692930").put("extension","pdf"))
+                    .put(book(3).put("isbn",new JSONArray().put("9781234567890").put("978-7-5366-9293-0")).put("language","zh-CN"));
+            return new JSONObject().put("books",variants);
+        });
+        assertEquals("3",api.resolve(session,listing).id);
+    }
+
+    @Test public void shorterTitleIsOnlyAQueryHint() throws Exception {
+        SourceApi.Session session=new SourceApi.Session("z-library.gy","1","example_key");
+        JSONObject item=book(12).put("title","山水：卷一").put("author","林 (Lin)");
+        item.remove("hash");
+        SourceApi.Book listing=new SourceApi.Book(item);
+        SourceApi api=new SourceApi((host,path,form,account)->{
+            JSONArray rows=new JSONArray().put(book(10).put("title","山水：卷二"));
+            if (form.get("message").equals("山水")) rows.put(book(13).put("title","山水：卷一"));
+            return new JSONObject().put("books",rows);
+        });
+        assertEquals("13",api.resolve(session,listing).id);
+    }
+
+    @Test public void queryFilterIsSentWithOrderAndPage() throws Exception {
+        SourceApi.Session session=new SourceApi.Session("z-library.gy","1","example_key");
+        SourceApi api=new SourceApi((host,path,form,account)->{
+            assertEquals("chinese",form.get("languages"));
+            assertEquals("date",form.get("order"));
+            assertEquals("3",form.get("page"));
+            return new JSONObject().put("books",new JSONArray());
+        });
+        Browse.Request q=new Browse.Request("山水","","date",3,10,"zh");
+        assertFalse(api.searchPage(session,q.query,q.page,q.order,q.apiLanguage()).more);
     }
 }

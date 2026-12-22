@@ -26,6 +26,8 @@ final class SourceClient {
     private static final ExecutorService DETAILS = Executors.newSingleThreadExecutor();
     private volatile Batch batch;
     private Browse cursor;
+    private final PublicCatalogPage publicPages;
+    private final NativeCategories categories;
     private static final class Batch {
         final int ticket;
         final AtomicReferenceArray<SourceApi.Book> books;
@@ -46,6 +48,8 @@ final class SourceClient {
     SourceClient(MainActivity activity, Consumer<String> js) {
         this.activity = activity;
         this.account = new SourceAccount(activity);
+        publicPages=new PublicCatalogPage(activity);
+        categories=new NativeCategories(publicPages);
         this.js = js;
     }
 
@@ -56,7 +60,7 @@ final class SourceClient {
         dialog = null;
     }
 
-    void close() { generation++; batch = null; cursor = null; dismiss(); }
+    void close() { generation++; publicPages.cancel(); batch = null; cursor = null; dismiss(); }
 
     void clear() {
         activity.runOnUiThread(() -> {
@@ -185,17 +189,17 @@ final class SourceClient {
         Browse current=cursor;
         js.accept("catalog.searching("+job+","+JSONObject.quote(request.query)+","
                 +JSONObject.quote(request.category)+","+JSONObject.quote(request.order)+","
-                +request.page+","+request.limit+")");
+                +request.page+","+request.limit+","+JSONObject.quote(request.language)+")");
         BaseActivity.IO.execute(() -> {
             try {
                 Browse.Page page;
-                if (!request.category.isEmpty()) {
-                    page=current.read(request,n->Browse.category(request.category,n));
+                if (request.directory()) {
+                    page=current.categoryPage(request,categories);
                 } else {
                     JSONArray saved = temporary == null ? account.read() : null;
                     SourceApi.Session session = session(saved);
                     try {
-                        page=current.read(request,n->api.searchPage(session,request.query,n,request.order));
+                        page=current.read(request,n->api.searchPage(session,request.query,n,request.order,request.apiLanguage()));
                     } catch (SourceApi.Unavailable | SourceApi.Rejected | java.net.UnknownHostException
                              | java.net.SocketTimeoutException | java.net.ConnectException e) {
                         if (saved == null || job != generation) throw e;
@@ -207,12 +211,12 @@ final class SourceClient {
                         if (job != generation) return;
                         account.save(saved.getString(0),saved.getString(1),renewed);
                         progress(job,job,-1,"search",0,0);
-                        page=current.read(request,n->api.searchPage(renewed,request.query,n,request.order));
+                        page=current.read(request,n->api.searchPage(renewed,request.query,n,request.order,request.apiLanguage()));
                     }
                 }
                 Batch result = new Batch(job,page.books);
                 JSONArray rows = new JSONArray();
-                for (SourceApi.Book b : page.books) rows.put(b.display(false));
+                for (SourceApi.Book b : page.books) rows.put(b.display(!b.supported()));
                 boolean more=page.more;
                 finish(job, () -> {
                     batch = result;
@@ -244,19 +248,41 @@ final class SourceClient {
         if (current.complete[index]) { showDetails(current,index,book,true); return; }
         DETAILS.execute(() -> {
             if (batch != current || current.selected != index) return;
+            SourceApi.Book edition=book;
             try {
-                SourceApi.Session session=session(temporary == null ? account.read() : null);
-                SourceApi.Book edition=api.resolve(session,book);
-                if (batch!=current || current.selected!=index) return;
-                try {
-                    SourceApi.Book enriched=api.details(session,edition);
-                    activity.runOnUiThread(() -> showDetails(current,index,enriched,true));
-                } catch (Exception ignored) {
-                    activity.runOnUiThread(() -> showDetails(current,index,edition,false));
+                JSONArray saved=temporary==null?account.read():null;
+                SourceApi.Session session=session(saved);
+                for (int attempt=0;attempt<2;attempt++) {
+                    if (batch!=current || current.selected!=index) return;
+                    try {
+                        edition=api.resolve(session,edition);
+                        if (batch!=current || current.selected!=index) return;
+                        SourceApi.Book enriched=edition.verifiedDetail ? edition : api.details(session,edition);
+                        activity.runOnUiThread(() -> showDetails(current,index,enriched,true));
+                        return;
+                    } catch (SourceApi.EditionMissing missing) {
+                        // The directory record is still useful. Offer alternate editions once.
+                        activity.runOnUiThread(() -> showDetails(current,index,book,true));
+                        return;
+                    } catch (SourceApi.Unavailable | SourceApi.Rejected | java.net.UnknownHostException
+                             | java.net.SocketTimeoutException | java.net.ConnectException e) {
+                        if (attempt>0 || saved==null || batch!=current || current.selected!=index) throw e;
+                        String host=e instanceof SourceApi.Rejected ? session.host : api.available(session.host);
+                        if (batch!=current || current.selected!=index) return;
+                        session=api.login(host,saved.getString(0),saved.getString(1));
+                        if (batch!=current) return;
+                        // Serialize with account clear/save so logout cannot be undone by a late response.
+                        SourceApi.Session renewed=session;
+                        BaseActivity.IO.execute(()->{
+                            if (batch!=current) return;
+                            try { account.save(saved.getString(0),saved.getString(1),renewed); }
+                            catch (Exception failure) { activity.error(failure); }
+                        });
+                    }
                 }
             } catch (Exception e) {
-                // Search metadata remains usable when the optional detail request fails.
-                activity.runOnUiThread(() -> showDetails(current,index,book,false));
+                SourceApi.Book partial=edition;
+                activity.runOnUiThread(() -> showDetails(current,index,partial,false));
             }
         });
     }

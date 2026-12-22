@@ -53,6 +53,7 @@ final class SourceApi {
     }
 
     static JSONObject response(int status, String body, String path) throws Exception {
+        if (status == 404 && path.startsWith("book/")) throw new RequestFailed();
         if (status == 429) throw new IOException("请求受限，请稍后重试");
         if (status == 403) throw new IOException("站点拒绝访问");
         if (status == 401) throw new Rejected("请重新登录");
@@ -67,7 +68,7 @@ final class SourceApi {
         if (reason.equals("access denied") && path.equals("user/login")) throw new IOException("站点拒绝登录");
         if (path.equals("user/login")) throw new Rejected("登录未通过，请检查账号和密码");
         if (path.equals("user/profile") || reason.equals("access denied")) throw new Rejected("请重新登录");
-        throw new IOException("书源未能完成请求");
+        throw new RequestFailed();
     }
 
     String available(String failedHost) throws IOException {
@@ -101,7 +102,8 @@ final class SourceApi {
     }
 
     static final class Book {
-        final String id, hash, title, author, format, cover;
+        final String id, hash, title, author, format, cover, reference;
+        final boolean verifiedDetail;
         final String publisher, year, language, size, pages, isbn, description;
         final List<String> tags = new ArrayList<>();
 
@@ -117,7 +119,15 @@ final class SourceApi {
             return fallback;
         }
 
-        Book(JSONObject item, Book original) {
+        Book(JSONObject item, Book original) { this(item,original,""); }
+
+        Book(JSONObject item, Book original, String reference) {
+            this(item,original,reference,original!=null);
+        }
+
+        private Book(JSONObject item, Book original, String reference, boolean verifiedDetail) {
+            this.reference=reference;
+            this.verifiedDetail=verifiedDetail;
             id = original == null ? value(item,"","id") : original.id;
             hash = original == null ? value(item,"","hash") : original.hash;
             format = original == null ? value(item,"","extension").toLowerCase(Locale.ROOT) : original.format;
@@ -129,7 +139,13 @@ final class SourceApi {
             language = value(item, original == null ? "" : original.language, "language");
             size = value(item, original == null ? "" : original.size, "filesizeString","filesize","fileSize");
             pages = value(item, original == null ? "" : original.pages, "pages","pagesTotal");
-            isbn = value(item, original == null ? "" : original.isbn, "isbn","isbn13","isbn10");
+            Set<String> codes=new LinkedHashSet<>();
+            for (String field:new String[]{"isbn","isbn13","isbn10"}) {
+                Object raw=item.opt(field);
+                if (raw!=null && raw!=JSONObject.NULL) codes.addAll(isbns(raw.toString()));
+            }
+            isbn = codes.isEmpty()?value(item,original==null?"":original.isbn,"isbn","isbn13","isbn10")
+                    :String.join(", ",codes);
             String html = value(item, "", "description","annotation","summary");
             description = html.isEmpty() ? (original == null ? "" : original.description)
                     : Jsoup.parseBodyFragment(html).body().wholeText().trim();
@@ -167,8 +183,13 @@ final class SourceApi {
     }
 
     Browse.Page searchPage(Session session,String query,int page,String order) throws Exception {
+        return searchPage(session,query,page,order,"");
+    }
+
+    Browse.Page searchPage(Session session,String query,int page,String order,String language) throws Exception {
         Map<String,String> form=new LinkedHashMap<>();
         form.put("message",query);
+        if (!language.isEmpty()) form.put("languages",language);
         form.put("page",Integer.toString(page));
         form.put("limit","50");
         if (!order.isEmpty()) form.put("order",order);
@@ -198,27 +219,70 @@ final class SourceApi {
         return text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");
     }
 
-    // The public catalog has no authenticated download hash. Only use an edition
-    // returned by the signed-in API, never synthesize a hash from a public ID.
+    private static final class RequestFailed extends IOException {
+        RequestFailed() { super("书源未能完成请求"); }
+    }
+
+    static final class EditionMissing extends IOException {
+        EditionMissing() { super("未找到对应版本"); }
+    }
+
+    private static final java.util.regex.Pattern ISBN = java.util.regex.Pattern.compile(
+            "(?<![0-9])(?:97[89][- ]?)?(?:[0-9][- ]?){9}[0-9Xx](?![0-9])");
+
+    private static Set<String> isbns(String raw) {
+        Set<String> values=new LinkedHashSet<>();
+        java.util.regex.Matcher m=ISBN.matcher(raw);
+        while (m.find()) values.add(normal(m.group()));
+        return values;
+    }
+
+    private static String baseTitle(String title) {
+        String shortTitle=title.split("[（(：:【]|\\s+[–—-]\\s+",2)[0].trim();
+        return shortTitle.isEmpty()?title:shortTitle;
+    }
+
+    private static boolean sameEdition(Book listing,Set<String> numbers,Book candidate) {
+        if (!candidate.format.equals(listing.format)) return false;
+        if (!listing.language.isEmpty() && !candidate.language.isEmpty()
+                && !Browse.languageCode(listing.language).equals(Browse.languageCode(candidate.language))) return false;
+        Set<String> other=isbns(candidate.isbn);
+        if (!numbers.isEmpty() && !other.isEmpty()) return !Collections.disjoint(numbers,other);
+        if (!normal(listing.title).equals(normal(candidate.title))) return false;
+        String author=normal(baseTitle(listing.author));
+        return listing.id.equals(candidate.id) ||
+                (!author.isEmpty() && author.equals(normal(baseTitle(candidate.author))));
+    }
+
+    // Look up the exact edition on the account service. A shorter title is only
+    // a search hint, never proof that a different edition can be downloaded.
     Book resolve(Session session,Book listing) throws Exception {
         if (listing.supported()) return listing;
-        String isbn=normal(listing.isbn);
-        Set<String> queries=new LinkedHashSet<>();
-        if (isbn.matches("[0-9]{9}[0-9x]|[0-9]{13}")) queries.add(isbn);
-        queries.add(listing.title);
-        for (String query:queries) {
-            for (Book candidate:search(session,query)) {
-                if (!candidate.format.equals(listing.format)) continue;
-                if (!isbn.isEmpty() && !candidate.isbn.isEmpty()) {
-                    if (isbn.equals(normal(candidate.isbn))) return candidate;
-                    continue;
-                }
-                if (normal(listing.title).equals(normal(candidate.title)) &&
-                        (listing.id.equals(candidate.id) || (!listing.author.isEmpty() &&
-                                normal(listing.author).equals(normal(candidate.author))))) return candidate;
+        Set<String> numbers=isbns(listing.isbn);
+        // A public link is only a hint. Confirm identity with the logged-in API before enabling download.
+        if (listing.reference.matches("[A-Za-z0-9_-]{1,128}") && listing.readable()) {
+            JSONObject response=null;
+            try {
+                response=transport.call(session.host,"book/"+listing.id+"/"+listing.reference,null,session);
+            } catch (RequestFailed missing) {
+                // Some public links have expired. Search by ISBN or title below.
+            }
+            JSONObject data=response==null?null:response.optJSONObject("book");
+            if (data!=null && listing.id.equals(data.optString("id"))) {
+                Book verified=new Book(data,null,"",true);
+                if (verified.supported() && sameEdition(listing,numbers,verified)) return verified;
             }
         }
-        throw new IOException("未找到对应版本");
+        Set<String> queries=new LinkedHashSet<>();
+        if (!numbers.isEmpty()) queries.add(numbers.iterator().next());
+        queries.add(listing.title);
+        queries.add(baseTitle(listing.title));
+        for (String query:queries) {
+            for (Book candidate:search(session,query)) {
+                if (sameEdition(listing,numbers,candidate)) return candidate;
+            }
+        }
+        throw new EditionMissing();
     }
 
     Book details(Session session, Book book) throws Exception {

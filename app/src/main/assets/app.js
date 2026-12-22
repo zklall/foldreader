@@ -227,7 +227,7 @@ function renderUpdate(){
 // Public Z-Library directory paths are independent of local shelf tags.
 const directory={
   科幻:'science-fiction',侦探小说:'detective-fiction',严肃文学:'literary-fiction',
-  悬疑:'mystery',奇幻:'fantasy',历史小说:'historical-fiction',
+  悬疑:'mystery',奇幻:'fantasy',历史小说:'historical-fiction',反乌托邦:'dystopian-fiction',
   惊悚:'thriller',言情小说:'romance',武侠:'wuxia',
   古典文学:'classics',散文随笔:'essays',诗歌:'poetry',
   戏剧:'drama',传记:'biography',非虚构:'nonfiction',
@@ -281,7 +281,8 @@ function connect(q,login=false,{category='',order='',page=1,reuse=false}={}){
     save()
     render()
   }
-  Device.source(keyword,login,category,order,page,state.resultLimit||20,reuse)
+  const language=state[category?'categoryLanguage':'searchLanguage']??(category?'prefer':'')
+  Device.source(keyword,login,category,order,page,state.resultLimit||20,reuse,language)
 }
 function genrePicker(){
   return ['自动分类',...genreNames()].map(name=>genreButton(name,'genre',name==='自动分类'?!chosen:chosen?.includes(name))).join('')

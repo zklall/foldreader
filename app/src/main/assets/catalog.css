@@ -6,6 +6,9 @@
 .catalog-tools .row>.icon,.info-heading .icon{margin-left:-12px}
 .catalog-tools form{min-width:0;flex:1;padding-block:0;min-height:46px;padding-right:2px}
 .catalog-tools form .icon{color:var(--pine)}
+.filter-bar{display:flex;align-items:end;justify-content:space-between;gap:10px;min-height:46px}
+.filter-bar [data-menu]{display:flex;flex:none;align-items:center;gap:5px;color:var(--pine);font:14px var(--serif);min-height:46px;margin-left:auto}
+.filter-bar [data-menu] .i{width:14px;height:14px;transform:rotate(90deg);color:var(--seal)}
 .formats{display:flex;gap:clamp(9px,4vw,20px);overflow:auto;scrollbar-width:none}
 .formats:not(:empty){padding-top:7px}
 .formats button{display:flex;align-items:center;gap:5px;min-height:46px;color:var(--muted);position:relative;font-size:14px;flex:none}
@@ -116,10 +119,9 @@
 /* A paper strip stays inside the results half on foldables. */
 .catalog-list{position:relative;min-height:0;container-type:inline-size}
 .paging{display:grid;grid-template-columns:1fr auto 1fr;gap:3px;align-items:center;flex:none;padding:5px clamp(6px,3vw,18px);border-top:1px solid var(--line);color:var(--pine);font:14px var(--serif)}
-.paging button,.paging .topic,.page-turn{display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
-.paging [data-menu],.paging .topic{min-height:44px}
-.paging [data-menu] .i,.paging .topic .i{width:17px;height:18px}
-.paging .topic{font-size:13px}
+.paging button,.page-turn{display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.paging [data-menu]{min-height:44px}
+.paging [data-menu] .i{width:17px;height:18px}
 .page-turn{gap:0}
 .page-turn .icon{width:38px}
 .page-turn span{color:var(--ink);position:relative;min-width:43px;text-align:center}
@@ -127,15 +129,19 @@
 .catalog-menu{position:absolute;inset:0;z-index:3;background:#122d231a}
 .ink-options{position:absolute;bottom:10px;width:152px;background:var(--paper);box-shadow:0 4px 25px #122d2330;padding:4px 14px;border-block:2px solid var(--pine)}
 .ink-options.pick-limit{left:12px}
-.ink-options.pick-order{right:12px}
+.ink-options.pick-order{right:12px;width:168px;max-height:95%;overflow-y:auto}
+.ink-options.pick-language{right:12px;top:min(108px,25%);bottom:auto;max-height:min(65%,440px);overflow-y:auto;overscroll-behavior:contain}
 .ink-options button{width:100%;display:flex;align-items:center;justify-content:space-between;min-height:46px}
 .ink-options button+button{border-top:1px solid var(--line)}
 .ink-options .i{width:19px;color:var(--seal)}
 .ink-options [aria-pressed=false] .i{visibility:hidden}
 .ink-options [aria-pressed=true]{color:var(--pine);font-weight:700}
 @container (max-width:355px){
+  .formats{gap:9px}
+  .formats button,.filter-bar [data-menu]{font-size:13px;gap:3px}
+  .filter-bar{gap:6px}
   .paging{padding-inline:3px;font-size:13px}
-  .paging [data-menu] .i,.paging .topic .i{display:none}
+  .paging [data-menu] .i{display:none}
   .page-turn .icon{width:32px}
 }
 #recent .heading{margin:15px 0 3px}

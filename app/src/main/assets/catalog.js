@@ -3,9 +3,10 @@
 window.catalog=(()=>{
   const root=$('#catalog'), wide=matchMedia('(min-width:600px)')
   let ticket,rows=[],selected=-1,format='',pending=-1,visible=[],query='',loading=false
-  let category='',order='',page=1,limit=20,more=false
-  const orders={'':'默认',popular:'最受欢迎',date:'最近添加'}
-  const labels={chinese:'中文',zh:'中文',english:'英文',en:'英文',japanese:'日文',ja:'日文',french:'法文',german:'德文'}
+  let lang='',category='',order='',page=1,limit=20,more=false
+  const orders={'':'默认排序',popular:'最受欢迎',date:'最近添加'}
+  const languages={prefer:'中文优先',zh:'仅中文','':'全部语言',en:'英语',ja:'日语',fr:'法语',de:'德语',es:'西班牙语',ru:'俄语'}
+  const labels={chinese:'中文',zh:'中文',english:'英文',en:'英文',japanese:'日文',ja:'日文',french:'法文',german:'德文',russian:'俄文',spanish:'西班牙文'}
   const language=b=>labels[b.language?.toLowerCase()]||b.language
   const valid=v=>v && v!=='0'
   const join=values=>values.filter(valid).map(esc).join(' · ')
@@ -141,8 +142,9 @@ window.catalog=(()=>{
           ${b.saved?`<em>${icon('check')}已入架</em>`:''}</span>
       </span>${icon('next')}</button>`
   }
-  function searching(id,text,slug='',sort='',number=1,count=20){
-    if(query!==text||category!==slug||order!==sort)format=''
+  function searching(id,text,slug='',sort='',number=1,count=20,languageFilter=''){
+    if(query!==text||category!==slug||order!==sort||lang!==languageFilter)format=''
+    lang=languageFilter
     category=slug;order=sort;page=number;limit=count;more=false
     if(page===1)rememberSearch(text,slug)
     $('#toast').hidden=true
@@ -158,7 +160,9 @@ window.catalog=(()=>{
           <form class="input">${icon('search')}<input type="search" required aria-label="搜书名或作者" value="${esc(text)}" placeholder="${esc(categoryName(slug)||'搜书名或作者')}">
             <button class="icon" aria-label="重新搜索">${icon('forward')}</button></form>
         </div>
-        <div class="formats"></div>
+        <div class="filter-bar" hidden><div class="formats"></div>
+          <button data-menu="language" aria-label="筛选语言">${languages[lang]}${icon('next')}</button>
+        </div>
       </div>
       <div class="editions" role="region" aria-label="搜索结果"></div>
       <div class="paging" hidden></div></div><section class="book-info" aria-label="书籍详情" hidden></section>`
@@ -179,21 +183,23 @@ window.catalog=(()=>{
   function paging(){
     const panel=root.querySelector('.paging')
     panel.hidden=false
+    root.querySelector('.filter-bar').hidden=false
     panel.innerHTML=`<button data-menu="limit" aria-label="每页数量">${icon('list')}${limit} 本</button>
       <div class="page-turn">
       <button class="icon" data-turn="-1" aria-label="上一页" ${page===1?'disabled':''}>${icon('back')}</button>
       <span aria-live="polite">第 ${page} 页</span>
       <button class="icon" data-turn="1" aria-label="下一页" ${more?'':'disabled'}>${icon('next')}</button>
       </div>
-      ${category?`<span class="topic">${icon('tag')}${esc(categoryName(category))}</span>`:
-        `<button data-menu="order" aria-label="排序">${icon('filter')}${orders[order]}</button>`}`
+      <button data-menu="order" aria-label="排序">${icon('filter')}${orders[order]}</button>`
   }
   function menu(key){
-    const options=key==='limit'?[10,20,30,50].map(n=>[n,`每页 ${n} 本`]):Object.entries(orders)
+    const options=key==='limit'?[10,20,30,50].map(n=>[n,`每页 ${n} 本`]):
+      Object.entries(key==='language'?languages:orders)
+    const active=key==='limit'?limit:key==='language'?lang:order
     const popup=document.createElement('div')
     popup.className='catalog-menu'
     popup.innerHTML=`<div class="ink-options pick-${key}">${options.map(([v,label])=>
-      `<button data-pick="${key}" data-value="${v}" aria-pressed="${v===(key==='limit'?limit:order)}">${label}${icon('check')}</button>`).join('')}</div>`
+      `<button data-pick="${key}" data-value="${v}" aria-pressed="${v===active}">${label}${icon('check')}</button>`).join('')}</div>`
     root.querySelector('.catalog-list').append(popup)
   }
   function list(){
@@ -203,7 +209,10 @@ window.catalog=(()=>{
     root.querySelector('.formats').innerHTML=rows.length?formats.map(f=>
       `<button data-format="${f}" aria-pressed="${f===format}">${f||'全部'}<span>${f?rows.filter(b=>b.format===f).length:rows.length}</span></button>`).join(''):''
     const list=root.querySelector('.editions')
-    list.innerHTML=visible.map(row).join('')||`<div class="empty">${icon('search')}<p>${format?`本页没有 ${format} 版本`:page>1?'已到末页':'未找到可阅读的版本'}</p></div>`
+    const filtered=lang&&lang!=='prefer'
+    const empty=format?`本页没有 ${format} 版本`:filtered?'未找到所选语言的版本':page>1?'已到末页':'未找到可阅读的版本'
+    list.innerHTML=visible.map(row).join('')||`<div class="empty">${icon('search')}<p>${empty}</p>
+      ${more?`<button class="primary" data-turn="1">继续查找${icon('next')}</button>`:''}</div>`
     list.scrollTop=0
     root.classList.remove('inspecting')
     root.querySelector('.book-info').hidden=true
@@ -236,7 +245,8 @@ window.catalog=(()=>{
       ${b.tags?.length?`<div class="subjects">${b.tags.map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:''}
       ${b.description?`<h3>内容简介</h3><p class="synopsis">${esc(b.description)}</p>`:''}
       ${b.isbn?`<small class="isbn">ISBN　${esc(b.isbn)}</small>`:''}
-      ${b.loaded===false?`<button class="reload" data-reload>${icon('updates')}重新加载详情</button>`:
+      ${b.loaded&&b.resolved===false?'<div class="fetching">书源未找到此版本</div>':
+        b.loaded===false?`<button class="reload" data-reload>${icon('updates')}重新加载详情</button>`:
          !b.loaded?'<div class="fetching" role="status">正在获取详情…</div>':''}`
     action()
   }
@@ -244,7 +254,7 @@ window.catalog=(()=>{
     const b=rows[selected]
     if(!b){mount();return}
     if(b.resolved===false){
-      root.querySelector('.book-action').innerHTML=b.loaded===false?
+      root.querySelector('.book-action').innerHTML=b.loaded!==undefined?
         `<button class="primary" data-editions>${icon('search')}查找其他版本</button>`:''
       mount()
       return
@@ -283,7 +293,7 @@ window.catalog=(()=>{
     if(rows.length)action()
     else {
       paging()
-      root.querySelector('.editions').innerHTML=`<div class="empty"><p>搜索失败</p><button class="primary" data-retry>重试</button></div>`
+      root.querySelector('.editions').innerHTML=`<div class="empty"><p>${category&&order?'原站分类排序暂不可用':'搜索失败'}</p><button class="primary" data-retry>重试</button></div>`
     }
   }
   function close(){
@@ -316,12 +326,18 @@ window.catalog=(()=>{
     if('return' in d)return back()
     if('menu' in d){if(!busy())menu(d.menu);return}
     if('pick' in d){
+      if(d.pick==='language'){
+        if(d.value===lang)return
+        state[category?'categoryLanguage':'searchLanguage']=d.value
+        save()
+        return connect(query,false,{category,order})
+      }
       if(d.pick==='limit'){
         if(+d.value===limit)return
         state.resultLimit=+d.value;save()
         return connect(query,false,{category,order,reuse:true})
       }
-      if(d.value!==order)connect(query,false,{order:d.value})
+      if(d.value!==order)connect(query,false,{category,order:d.value})
       return
     }
     if('turn' in d)return connect(query,false,{category,order,page:page+Number(d.turn),reuse:true})
