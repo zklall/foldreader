@@ -11,7 +11,20 @@ function fold(rect){
   catalog.layout(hinge)
   if(current)resizeReader()
 }
-function setImmersive(enabled){
+// Android reports physical pixels. Keep cutouts separate from the temporary
+// system bars so changing their visibility never changes the page rectangle.
+let cutTop=0,cutBottom=0
+function readerInsets(top,bottom,upper,lower){
+  const px=n=>Math.ceil(n/devicePixelRatio)
+  document.body.style.setProperty('--system-top',px(top)+'px')
+  document.body.style.setProperty('--system-bottom',px(bottom)+'px')
+  if(cutTop===px(upper)&&cutBottom===px(lower))return
+  cutTop=px(upper);cutBottom=px(lower)
+  if(current)resizeReader()
+}
+const locked=()=>reader.classList.contains('locked')
+function setImmersive(enabled,lock=false){
+  reader.classList.toggle('locked',lock)
   reader.classList.toggle('quiet',enabled)
   Device.readerMode?.(!!current&&!isPdf(),enabled)
 }
@@ -19,7 +32,7 @@ function applyPaper(){
   reader.dataset.theme=current&&state.theme||'paper'
   // Use the same CSS paper swatch for the native safe area around the WebView.
   const paper=getComputedStyle(reader).getPropertyValue('--paper').trim()
-  Device.readerPaper?.(parseInt(paper.slice(1),16))
+  Device.readerPaper?.(parseInt(paper.slice(1),16),!!current)
 }
 function closeBook(){
   closeNote();bookNotes=null
@@ -35,7 +48,7 @@ function openBook(b,pos){
   current=b;loaded=false;dismiss()
   reader.classList.toggle('reflow',!isPdf())
   applyPaper()
-  setImmersive(false)
+  setImmersive(true)
   position=pos??info(b).position??0
   reader.hidden=false
   document.body.classList.add('reading')
@@ -43,9 +56,11 @@ function openBook(b,pos){
     <span class="name">${esc(b.title)}</span>
     <button id="stats" data-act="toc" aria-label="阅读进度"></button>
     ${btn('immersive','fullscreen','沉浸阅读')}
+    ${btn('lock','lock','锁定沉浸阅读')}
     ${btn('settings','text','阅读设置')}
     ${btn('bookmark','mark','添加书签')}</div>
     <div id="viewport"><div id="flow"></div></div>
+    ${btn('unlock','lock','解锁并显示工具栏')}
     <div class="row controls">${btn('toc','list','目录和进度')}
     ${btn('prev','back','上一页')}<button id="folios" data-act="toc" aria-label="跳转页码"></button>${btn('next','next','下一页')}
     ${btn('marks','marks','本书书签')}</div>`
@@ -131,7 +146,8 @@ function bindGestures(pane){
     if(!readingArea(e.target)||!getSelection().isCollapsed||visualViewport.scale>1.05)return
     const bounds=pane.getBoundingClientRect()
     const x=(e.clientX-bounds.left)/bounds.width
-    if(x<.33||x>.67)physicalTurn(x<.33?-1:1)
+    if(locked())physicalTurn(x<.5?-1:1)
+    else if(x<.33||x>.67)physicalTurn(x<.33?-1:1)
     else setImmersive(!reader.classList.contains('quiet'))
   }
 }
@@ -143,14 +159,11 @@ function updateLayoutOptions(){
     button.setAttribute('aria-pressed',String(+button.dataset.pages===spread))
   }
 }
-// Both modes use the same margins. Keep the controls outside the text even
-// at the smallest setting, including books opened with pre-1.9.2 preferences.
-const minEdge=36,defaultEdge=44
-const pageEdge=()=>Math.max(minEdge,state.pageEdge??defaultEdge)
+const defaultEdge=16
 const spacing=[
   ['lineHeight','行距',1.4,2.6,.1,2],
   ['pageSide','左右页边距',8,48,2,24],
-  ['pageEdge','上下页边距',minEdge,80,2,defaultEdge]
+  ['pageEdge','上下页边距',8,80,2,defaultEdge]
 ]
 function inkSlider(attributes){
   return `<span class="ink-slider"><input type="range" ${attributes}></span>`
@@ -166,7 +179,7 @@ function bindSlider(input){
 function spacingControls(){
   return spacing.map(([key,label,min,max,step,fallback])=>{
     if(key==='lineHeight'&&isPdf())return ''
-    const value=key==='pageEdge'?pageEdge():state[key]??fallback
+    const value=state[key]??fallback
     return `<label class="spacing">${label}
       ${inkSlider(`aria-label="${label}" data-space="${key}" min="${min}" max="${max}" step="${step}" value="${value}"`)}
       <output>${value}</output></label>`
@@ -190,10 +203,12 @@ function size(){
   const vertical=hinge&&hinge[3]-hinge[1]>h*.55
   const horizontal=hinge&&hinge[2]-hinge[0]>w*.55
   const side=state.pageSide??24
-  const edge=Math.min(pageEdge(),Math.max(minEdge,Math.floor((horizontal?hinge[1]:h)*.12)))
+  const edge=Math.min(state.pageEdge??defaultEdge,Math.floor((horizontal?hinge[1]:h)*.12))
   const gap=(vertical?hinge[2]-hinge[0]:0)+2*side
   reader.style.setProperty('--side',side+'px')
-  reader.style.setProperty('--edge',edge+'px')
+  reader.style.setProperty('--page-top',Math.max(edge,cutTop)+'px')
+  reader.style.setProperty('--page-bottom',Math.max(edge,horizontal?0:cutBottom)+'px')
+  reader.classList.toggle('upper-pane',!!horizontal)
   reader.style.setProperty('--leading',state.lineHeight??2)
   canSpread=(vertical||w>=620)&&!horizontal&&w>=480
   spread=canSpread&&state.widePages!==1?2:1
@@ -447,6 +462,8 @@ function readerEvent(act,el,b){
   switch(act){
     case 'leave':return closeBook()
     case 'immersive':return setImmersive(true)
+    case 'lock':return setImmersive(true,true)
+    case 'unlock':return setImmersive(false)
     case 'prev':return turn(-1)
     case 'next':return turn(1)
     case 'bookmark':return bookmark()

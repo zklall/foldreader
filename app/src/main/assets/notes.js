@@ -65,7 +65,10 @@ function appendText(p,line,offset,refs){
     button.textContent=note.mark.startsWith('[[image')?'注':note.mark
     button.setAttribute('aria-label','脚注 '+button.textContent)
     button.setAttribute('aria-haspopup','dialog')
-    button.onclick=e=>{e.stopPropagation();openNote(button,note.text)}
+    button.onclick=e=>{
+      if(locked())return
+      e.stopPropagation();openNote(button,note.text)
+    }
     p.append(button)
     start=at+note.mark.length
   }
