@@ -31,28 +31,50 @@ public final class MainActivity extends BaseActivity {
     private Updates updates;
     private SourceClient sourceClient;
     private WindowInfoTrackerCallbackAdapter tracker;
-    private String hinge = "null";
+    private boolean reading;
+    private String pageInsets = "";
+    private Rect foldBounds;
     private final Consumer<WindowLayoutInfo> onLayout = info -> {
-        hinge = "null";
+        foldBounds = null;
         for (DisplayFeature feature : info.getDisplayFeatures()) {
             if (!(feature instanceof FoldingFeature)) continue;
-            Rect r = feature.getBounds();
+            foldBounds = new Rect(feature.getBounds());
+        }
+        sendFold();
+    };
+
+    private void sendFold() {
+        String hinge = "null";
+        if (foldBounds != null) {
+            Rect r = new Rect(foldBounds);
             int[] pos = new int[2];
             library.getLocationInWindow(pos);
             r.offset(-pos[0], -pos[1]);
             hinge = "[" + r.left + "," + r.top + "," + r.right + "," + r.bottom + "]";
         }
         js("window.fold?.(" + hinge + ")");
-    };
+    }
 
     @Override void configureInsets(View view) {
-        // A hidden bar still reserves the same safe area. Only the keyboard and
-        // physical display changes should resize the WebView.
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         ViewCompat.setOnApplyWindowInsetsListener(view, (v, insets) -> {
-            Insets stable = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars()
-                    | WindowInsetsCompat.Type.displayCutout());
-            Insets safe = Insets.max(stable, insets.getInsets(WindowInsetsCompat.Type.ime()));
+            Insets cutout = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout());
+            Insets bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars());
+            Insets stable = Insets.max(bars, cutout);
+            Insets base = stable;
+            if (reading) {
+                // Both reader modes draw behind the system bars. Their visibility
+                // affects only the overlay, never the WebView's measured height.
+                Insets caption = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.captionBar());
+                base = Insets.of(stable.left, caption.top, stable.right, caption.bottom);
+                String next = Math.max(0,stable.top-base.top) + "," + Math.max(0,stable.bottom-base.bottom)
+                        + "," + Math.max(0,cutout.top-base.top) + "," + Math.max(0,cutout.bottom-base.bottom);
+                if (!next.equals(pageInsets)) {
+                    pageInsets = next;
+                    js("window.readerInsets?.(" + next + ")");
+                }
+            }
+            Insets safe = Insets.max(base, insets.getInsets(WindowInsetsCompat.Type.ime()));
             v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
@@ -79,6 +101,9 @@ public final class MainActivity extends BaseActivity {
         tracker = new WindowInfoTrackerCallbackAdapter(WindowInfoTracker.getOrCreate(this));
         root = new FrameLayout(this);
         library = new WebView(this);
+        library.addOnLayoutChangeListener((v,l,t,r,b,oldL,oldT,oldR,oldB) -> {
+            if (foldBounds != null && (l != oldL || t != oldT)) sendFold();
+        });
         root.addView(library);
         display(root);
         applyPaper(0xfaf9f4);
@@ -98,7 +123,7 @@ public final class MainActivity extends BaseActivity {
                 return true;
             }
             @Override public void onPageFinished(WebView view, String url) {
-                js("window.fold?.(" + hinge + ")");
+                sendFold();
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 Uri uri = req.getUrl();
@@ -181,8 +206,16 @@ public final class MainActivity extends BaseActivity {
             }
             return items.toString();
         }
-        @JavascriptInterface public void readerPaper(int rgb) {
-            runOnUiThread(() -> { if (!isDestroyed()) applyPaper(rgb); });
+        @JavascriptInterface public void readerPaper(int rgb, boolean active) {
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                applyPaper(rgb);
+                if (reading != active) {
+                    reading = active;
+                    pageInsets = "";
+                    ViewCompat.requestApplyInsets(root);
+                }
+            });
         }
         @JavascriptInterface public void readerMode(boolean reflow, boolean immersive) {
             runOnUiThread(() -> {

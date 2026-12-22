@@ -339,6 +339,11 @@ document.addEventListener('click',e=>{
   }
 })
 function back(){
+  if(locked()){
+    reader.querySelector('[data-act=unlock] .i').animate(
+      [{opacity:1},{opacity:.3},{opacity:1}],{duration:360,iterations:2})
+    return
+  }
   if(closeNote())return
   if(catalog.back())return
   if($('#update-panel') && $('#sheet .version'))return preferences()

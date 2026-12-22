@@ -41,6 +41,7 @@ const book={id:'a'.repeat(64),title:'夜航',format:'EPUB',length:story.length,c
     const open=async()=>{
       await click('open')
       await p.waitForFunction(()=>loaded)
+      await p.touchscreen.tap(195,390)
     }
     const snapshot=()=>p.evaluate(()=>[position,page,turns,reader.className,localStorage.library])
     const tapRef=async i=>{
@@ -54,6 +55,13 @@ const book={id:'a'.repeat(64),title:'夜航',format:'EPUB',length:story.length,c
     await require('./fonts.cjs')(p)
     await p.goto('https://reader.invalid/index.html')
     await open()
+    await click('lock')
+    const ref=await p.locator('.note-ref').first().boundingBox()
+    await p.touchscreen.tap(ref.x+ref.width/2,ref.y+ref.height/2)
+    assert.equal(await p.locator('#footnote').count(),0)
+    assert(await p.evaluate(()=>locked()))
+    await click('unlock')
+    await p.evaluate(()=>load(0))
     await click('immersive')
     assert.equal(await p.locator('#flow p').nth(1).textContent(),'第一处‘姦’，第二处‘姦’，原本留空‘’。')
     assert.equal(await p.locator('#flow p').nth(2).getAttribute('data-offset'),String(story.indexOf('船离开')))
