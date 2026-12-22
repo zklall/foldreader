@@ -29,12 +29,14 @@ final class Releases {
     }
 
     static boolean newer(String next, String current) throws IOException {
-        String format = "[0-9]{1,8}\\.[0-9]{1,8}\\.[0-9]{1,8}";
+        String format = "[0-9]{1,8}(?:\\.[0-9]{1,8}){2,3}";
         if (!next.matches(format) || !current.matches(format)) throw new IOException("无法识别版本号");
         String[] a = next.split("\\."), b = current.split("\\.");
-        for (int i = 0; i < 3; i++) {
-            int diff = Integer.parseInt(a[i]) - Integer.parseInt(b[i]);
-            if (diff != 0) return diff > 0;
+        // A three-part release has revision zero.
+        for (int i = 0; i < Math.max(a.length, b.length); i++) {
+            int candidate = i < a.length ? Integer.parseInt(a[i]) : 0;
+            int installed = i < b.length ? Integer.parseInt(b[i]) : 0;
+            if (candidate != installed) return candidate > installed;
         }
         return false;
     }

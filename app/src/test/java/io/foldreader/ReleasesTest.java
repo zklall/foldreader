@@ -19,6 +19,20 @@ public class ReleasesTest {
             assertThrows(IOException.class, () -> Releases.upgradeVersion(bad, "1.0.0"));
     }
 
+    @Test public void compareOptionalRevisionNumerically() throws Exception {
+        String tag = TAG.replace("1.10.0", "1.9.3");
+        assertEquals("1.9.3", Releases.upgradeVersion(tag, "1.9.2"));
+        assertEquals("1.9.3.1", Releases.upgradeVersion(tag + ".1", "1.9.3"));
+        assertEquals("1.9.3.10", Releases.upgradeVersion(tag + ".10", "1.9.3.9"));
+        assertEquals("1.10.0", Releases.upgradeVersion(TAG, "1.9.3.10"));
+        assertNull(Releases.upgradeVersion(tag, "1.9.3.1"));
+        assertNull(Releases.upgradeVersion(tag + ".0", "1.9.3"));
+        assertNull(Releases.upgradeVersion(tag + ".1", "1.9.3.1"));
+        assertEquals(HASH, new Releases.Asset("1.9.3.1", CHECKSUM.replace("1.10.0","1.9.3.1")).digest);
+        for (String bad : new String[]{"1.9", "1.9.3.", "1.9.3.-1", "1.9.3.1.2", "1.9.3.123456789", "1.9.3.1-rc"})
+            assertThrows(IOException.class, () -> Releases.newer(bad, "1.9.3"));
+    }
+
     @Test public void requireExactAssetAndDigest() throws Exception {
         assertEquals(HASH, new Releases.Asset("1.10.0", CHECKSUM).digest);
         for (String bad : new String[]{"", HASH, CHECKSUM.replace("1.10.0", "1.9.0"),
