@@ -69,6 +69,27 @@ public class NativeCategoriesTest {
             assertThrows(IllegalArgumentException.class,()->new Browse.Request("",bad,"date",1,20));
     }
 
+    @Test public void nativeSectionsGroupShortSlugsAndExcludeNavigation() throws Exception {
+        JSONArray choices=CategoryDirectory.parse(Jsoup.parse("""
+                <nav><a href="/category/999">Unrelated</a></nav>
+                <div class="subcategories-container">
+                  <h3 class="category-name"><a href="/category/34">Science Fiction</a></h3>
+                  <ul><li class="subcategory-name"><a href="/category/825/Dystopian-Fiction">
+                    Dystopian Fiction&nbsp;<span class="books-count">(700)</span></a></li></ul>
+                </div>
+                <div class="subcategories-container">
+                  <h3 class="category-name"><a href="/category/2">Astronomy</a></h3>
+                  <ul><li><a href="/category/63/Galaxies">Galaxies - Astronomical Studies</a></li></ul>
+                </div>
+                """));
+        assertEquals(4, choices.length());
+        assertEquals("34", choices.getJSONObject(1).getString("parent"));
+        assertEquals("Dystopian Fiction", choices.getJSONObject(1).getString("name"));
+        assertEquals("/category/825/Dystopian-Fiction", choices.getJSONObject(1).getString("path"));
+        assertEquals("2", choices.getJSONObject(3).getString("parent"));
+        assertEquals("", choices.getJSONObject(3).getString("group"));
+    }
+
     @Test public void childOnlyDirectoryDoesNotInventAParentLink() throws Exception {
         JSONArray choices=CategoryDirectory.parse(Jsoup.parse(
                 "<a href='/category/825/Science-Fiction-Dystopian-Fiction'>Science Fiction - Dystopian Fiction</a>"));

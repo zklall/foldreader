@@ -84,12 +84,21 @@ final class CategoryDirectory {
 
     static JSONArray parse(Document doc) throws Exception {
         Map<String,Entry> entries=new LinkedHashMap<>();
-        for (Element node:doc.select(LINKS)) {
+        // On the native index a heading and its list are siblings. Child slugs
+        // need not include the parent, and dashes can be part of a title.
+        boolean nativeIndex=doc.selectFirst(".subcategories-container h3.category-name a[href*=/category/]")!=null;
+        String links=nativeIndex
+                ? ".subcategories-container h3.category-name a[href*=/category/],.subcategories-container li a[href*=/category/]"
+                : LINKS;
+        for (Element node:doc.select(links)) {
             String path=link(node);
             String name=label(node.text());
             if (path.isEmpty() || name.isEmpty() || name.length()>220) continue;
             Entry item=new Entry(path,name);
-            inspectParent(item,node);
+            if (nativeIndex) {
+                Element heading=node.closest(".subcategories-container").selectFirst("h3.category-name a[href*=/category/]");
+                if (heading!=null && heading!=node) item.parent=id(link(heading));
+            } else inspectParent(item,node);
             Entry previous=entries.get(item.id);
             if (previous==null) entries.put(item.id,item);
             else {
@@ -112,10 +121,10 @@ final class CategoryDirectory {
             Matcher sep=SEPARATOR.matcher(item.name);
             int split=-1;
             while (sep.find()) split=sep.start();
-            if (split>0 && item.group.isEmpty()) item.group=item.name.substring(0,split);
+            if (!nativeIndex && split>0 && item.group.isEmpty()) item.group=item.name.substring(0,split);
             if (!entries.containsKey(item.parent)) item.parent=names.getOrDefault(key(item.group),"");
             if (item.parent.equals(item.id)) item.parent="";
-            if (item.parent.isEmpty() && item.group.isEmpty()) {
+            if (!nativeIndex && item.parent.isEmpty() && item.group.isEmpty()) {
                 String[] segments=URI.create(item.path).getPath().split("/");
                 if (segments.length==4) {
                     String slug=segments[3];

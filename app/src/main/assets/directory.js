@@ -14,7 +14,11 @@ const sourceDirectory=(()=>{
     'dystopian fiction':'反乌托邦小说','historical fiction':'历史小说','literary fiction':'严肃文学'
   }))
   const display=name=>localized.get(name.toLowerCase())||name
-  const iconFor=name=>icon(Object.prototype.hasOwnProperty.call(genreIcon,name)?genreIcon[name]:'tag')
+  const iconFor=item=>categoryArt.render(item,byId.get(item.parent))
+  function artFor(path){
+    const id=pathId(path)
+    return iconFor(byId.get(id)||{id,name:nameOf(path)})
+  }
   function nameOf(path){
     const id=pathId(path)
     if(!id)return ''
@@ -36,8 +40,14 @@ const sourceDirectory=(()=>{
   }
   function build(items){
     byId.clear();children.clear()
-    rows=items.map(item=>({...item,label:display(shorten(item.name))}))
+    rows=items.map(item=>({...item}))
     for(const item of rows)byId.set(item.id,item)
+    for(const item of rows){
+      const parent=byId.get(item.parent)?.name||item.group
+      const title=parent&&item.name.startsWith(parent+' ')?shorten(item.name):item.name
+      item.title=title
+      item.label=categoryArt.label(item.id,title)||display(title)
+    }
     for(const item of rows){
       if(item.group&&!item.parent){
         const id='group:'+item.group
@@ -63,7 +73,7 @@ const sourceDirectory=(()=>{
   function restore(){
     try{
       const saved=JSON.parse(localStorage.getItem(cacheKey))
-      if(saved?.items?.length){build(saved.items);refreshed=saved.time}
+      if(saved?.items?.length){build(saved.items);refreshed=saved.sections?saved.time:0}
     }catch{byId.clear();children.clear();rows=[]}
   }
   function request(){
@@ -78,7 +88,7 @@ const sourceDirectory=(()=>{
     if(!failed){
       build(items)
       refreshed=Date.now()
-      try{localStorage.setItem(cacheKey,JSON.stringify({items,time:refreshed}))}catch{}
+      try{localStorage.setItem(cacheKey,JSON.stringify({items,time:refreshed,sections:true}))}catch{}
     }
     draw()
     drawHistory()
@@ -99,11 +109,11 @@ const sourceDirectory=(()=>{
       ${actions}${roots.length?btn('allGenres','grid','所有分类'):''}</div></div>
       ${failed?`<div class="dir-status" role="status">${roots.length?'已显示上次同步的分类':'分类暂不可用'}<button data-act="refreshDirectory">重试</button></div>`:''}
       <div class="tiles">${roots.slice(0,6).map(item=>`<button class="genre-tile" data-act="findGenre" data-key="${esc(item.id)}">
-      ${iconFor(item.label)}<span>${esc(item.label)}</span></button>`).join('')}</div>`
+      ${iconFor(item)}<span>${esc(item.label)}</span></button>`).join('')}</div>`
   }
   function row(item,search=false){
     const parent=search&&byId.get(item.parent)
-    return `<button class="dir-row" data-act="findGenre" data-key="${esc(item.id)}">${iconFor(item.label)}
+    return `<button class="dir-row" data-act="findGenre" data-key="${esc(item.id)}">${iconFor(item)}
       <span>${parent?`<small>${esc(parent.label)} · </small>`:''}${esc(item.label)}</span>
       ${children.has(item.id)?icon('next'):''}</button>`
   }
@@ -118,7 +128,7 @@ const sourceDirectory=(()=>{
     input.oninput=()=>{
       const q=input.value.trim().toLowerCase()
       const choices=q?[...byId.values()].filter(b=>(b.name+' '+b.label).toLowerCase().includes(q)):children.get(branch)||[]
-      list.innerHTML=(branch&&item.path&&!q?`<button class="dir-row dir-all" data-act="openGenre" data-key="${esc(item.id)}">${icon('book')}<span>全部 · ${esc(item.label)}</span></button>`:'')+
+      list.innerHTML=(branch&&item.path&&!q?`<button class="dir-row dir-all" data-act="openGenre" data-key="${esc(item.id)}">${iconFor(item)}<span>全部 · ${esc(item.label)}</span></button>`:'')+
         (choices.map(b=>row(b,!!q)).join('')||'<div class="dir-status">未找到分类</div>')
       $('#sheet').scrollTop=0
     }
@@ -143,5 +153,5 @@ const sourceDirectory=(()=>{
     const matches=rows.filter(item=>item.path.split('/')[3]?.toLowerCase()===path)
     return matches.length===1?matches[0].path:null
   }
-  return {mount,receive,request,up,choose,open,nameOf,resolve,fromLink}
+  return {mount,receive,request,up,choose,open,nameOf,artFor,resolve,fromLink}
 })()

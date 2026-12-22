@@ -234,7 +234,7 @@ function drawHistory(){
   panel.innerHTML=items.length?`<div class="row heading"><h2>最近搜索</h2>
     ${btn('clearHistory','trash','清空搜索历史')}</div>
     <div class="recent-list">${items.map(({q,category,index:i})=>
-      `<button data-act="repeatSearch" data-index="${i}">${icon(category?'tag':'search')}<span>${esc(categoryName(category)||q)}</span></button>`).join('')}</div>`:''
+      `<button data-act="repeatSearch" data-index="${i}">${category?sourceDirectory.artFor(category):icon('search')}<span>${esc(categoryName(category)||q)}</span></button>`).join('')}</div>`:''
 }
 function rememberSearch(q,category){
   if(!q&&!category)return

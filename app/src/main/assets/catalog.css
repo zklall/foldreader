@@ -159,7 +159,12 @@
 .dir-wait,.dir-status{font:14px var(--serif)}
 .dir-status{gap:15px;min-height:48px;justify-content:center}
 .dir-status button{color:var(--seal);min-height:44px}
-#remote-directory .genre-tile span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#remote-directory .genre-tile{gap:3px;justify-content:flex-start;padding:3px 4px}
+#remote-directory .genre-tile:before{display:none}
+#remote-directory .genre-tile .category-art{width:66px;height:66px}
+#remote-directory .genre-tile span{max-width:100%;overflow-wrap:anywhere;line-height:1.35;text-wrap:balance}
+.recent-list .category-art{width:25px;height:25px}
+#directory-list .category-art{width:42px;height:42px}
 .dir-bar{gap:6px;margin-bottom:10px}
 .dir-bar .input{min-width:0;flex:1}
 .dir-bar .icon{margin-left:-9px}
