@@ -42,7 +42,7 @@ final class Browse {
     static String languageCode(String raw) {
         String name=raw.trim().toLowerCase(Locale.ROOT);
         if (name.isEmpty()) return "";
-        if (name.matches("zh(?:[-_ ].*)?|zho|chi|cmn|.*chinese.*|.*中文.*|汉语|漢語|简体|繁體|繁体")) return "zh";
+        if (name.matches("tw|zh(?:[-_ ].*)?|zho|chi|cmn|.*chinese.*|.*中文.*|汉语|漢語|简体|繁體|繁体")) return "zh";
         if (name.equals("eng") || name.equals("英语")) return "en";
         if (name.equals("jpn") || name.equals("日语")) return "ja";
         for (Map.Entry<String,String> entry:languages.entrySet()) {
@@ -73,8 +73,31 @@ final class Browse {
     // Strict filters can yield short pages. Remember the real boundaries for back/forward.
     private final List<Integer> starts=new ArrayList<>(Collections.singletonList(0));
     private int pageSize;
+    private CategoryMatches.Topic topic;
+
+    boolean matchedSubset() { return topic!=null; }
 
     Browse(Request request) { origin=request; }
+
+    Page search(Request request,SourceApi api,SourceApi.Session session,CategoryMatches matches) throws Exception {
+        return search(request,api,session,matches,new NativeCategories(session,matches.web));
+    }
+
+    Page search(Request request,SourceApi api,SourceApi.Session session,CategoryMatches matches,
+                NativeCategories nativePages) throws Exception {
+        if (!request.directory())
+            return read(request,n->api.searchPage(session,request.query,n,request.order,request.apiLanguage()));
+        if (topic==null) {
+            try {
+                return categoryPage(request,nativePages);
+            } catch (AccountCatalogPage.WebUnavailable blocked) {
+                // Never splice two different rankings into a cursor or retry a throttled request.
+                if (next!=1 || request.page!=1) throw blocked;
+                topic=matches.lookup(request);
+            }
+        }
+        return read(request,n->api.searchPage(session,topic.term,n,request.order,request.apiLanguage()));
+    }
 
     Page categoryPage(Request request, NativeCategories source) throws Exception {
         return read(request,n->source.load(request,n));
@@ -82,14 +105,15 @@ final class Browse {
 
     Page read(Request request, Loader loader) throws Exception {
         if (!origin.matches(request)) throw new IOException("搜索条件已改变");
-        if (request.filtered() && pageSize!=request.limit) {
+        boolean sparse=request.filtered() || matchedSubset();
+        if (sparse && pageSize!=request.limit) {
             if (request.page!=1) throw new IOException("页码无效");
             starts.clear();
             starts.add(0);
             pageSize=request.limit;
         }
         int start=(request.page-1)*request.limit;
-        if (request.filtered()) {
+        if (sparse) {
             if (request.page>starts.size()) throw new IOException("页码无效");
             start=starts.get(request.page-1);
             if (request.page<starts.size()) return slice(start,starts.get(request.page),request);
@@ -101,12 +125,12 @@ final class Browse {
         // Without pagination metadata, even a short response can have a successor.
         while (more && (items.size()<end || (uncertain && items.size()==end))) {
             // Bound work when a language is rare. Continue on the next tap, even after zero hits.
-            if (request.filtered() && fetched>=4) break;
+            if (sparse && fetched>=(matchedSubset()?2:4)) break;
             Page chunk=loader.fetch(next);
             fetched++;
             int before=seen.size(), count=items.size();
             for (SourceApi.Book b : chunk.books) {
-                if (b.readable() && seen.add(b.id) &&
+                if (b.readable() && seen.add(b.id) && (topic==null || topic.contains(b)) &&
                         (!request.filtered() || request.language.equals(languageCode(b.language)))) items.add(b);
             }
             more=chunk.more;
@@ -114,11 +138,11 @@ final class Browse {
             next++;
             if (uncertain && !chunk.books.isEmpty() && before==seen.size()) more=false;
             if (items.size()>count) skipped=0;
-            else if (more && !request.filtered() && ++skipped>=4)
+            else if (more && !sparse && ++skipped>=4)
                 throw new IOException("连续多页没有可读版本，请重试");
         }
         end=Math.min(items.size(),end);
-        if (request.filtered()) starts.add(end);
+        if (sparse) starts.add(end);
         return slice(start,end,request);
     }
 

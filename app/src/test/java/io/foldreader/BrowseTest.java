@@ -82,6 +82,24 @@ public class BrowseTest {
         assertFalse(api.searchPage(session,"山水",3,"date").more);
     }
 
+    @Test public void accountPaginationAndCategoryMetadataSurviveDetails() throws Exception {
+        SourceApi.Session session=new SourceApi.Session("z-library.gy","1","example_key");
+        SourceApi api=new SourceApi((host,path,form,account)->{
+            assertSame(session,account);
+            if (path.startsWith("book/1/")) return new JSONObject().put("book",book(1));
+            return new JSONObject().put("books",new JSONArray().put(book(1)
+                    .put("categories",new JSONObject().put("825","Science Fiction - Dystopian Fiction"))))
+                    .put("pagination",new JSONObject().put("total_pages",2).put("total_items",75).put("limit",50));
+        });
+        assertTrue(api.searchPage(session,"山水",1,"popular").more);
+        Browse.Page last=api.searchPage(session,"山水",2,"popular");
+        assertFalse(last.more);
+        SourceApi.Book result=api.details(session,last.books.get(0));
+        assertEquals(Set.of("825"),result.categoryIds);
+        assertEquals(List.of("Science Fiction - Dystopian Fiction"),result.tags);
+        assertFalse(result.display(true).has("categoryIds"));
+    }
+
     @Test public void categoryIsMetadataOnlyUntilVerifiedByAccount() throws Exception {
         SourceApi.Session session=new SourceApi.Session("z-library.gy","1","example_key");
         String html="""
@@ -202,7 +220,9 @@ public class BrowseTest {
     @Test public void queryFilterIsSentWithOrderAndPage() throws Exception {
         SourceApi.Session session=new SourceApi.Session("z-library.gy","1","example_key");
         SourceApi api=new SourceApi((host,path,form,account)->{
-            assertEquals("chinese",form.get("languages"));
+            assertFalse(form.containsKey("languages"));
+            assertEquals("chinese",form.get("languages[0]"));
+            assertEquals("traditional chinese",form.get("languages[1]"));
             assertEquals("date",form.get("order"));
             assertEquals("3",form.get("page"));
             return new JSONObject().put("books",new JSONArray());

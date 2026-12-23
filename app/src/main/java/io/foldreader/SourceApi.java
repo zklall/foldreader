@@ -106,6 +106,7 @@ final class SourceApi {
         final boolean verifiedDetail;
         final String publisher, year, language, size, pages, isbn, description;
         final List<String> tags = new ArrayList<>();
+        final Set<String> categoryIds = new LinkedHashSet<>();
 
         Book(JSONObject item) { this(item,null); }
 
@@ -149,16 +150,41 @@ final class SourceApi {
             String html = value(item, "", "description","annotation","summary");
             description = html.isEmpty() ? (original == null ? "" : original.description)
                     : Jsoup.parseBodyFragment(html).body().wholeText().trim();
-            if (original != null) tags.addAll(original.tags);
+            if (original != null) {
+                tags.addAll(original.tags);
+                categoryIds.addAll(original.categoryIds);
+            }
+            // Account search returns an object keyed by the site's numeric category IDs.
+            JSONObject categories=item.optJSONObject("categories");
+            if (categories!=null) {
+                for (Iterator<String> it=categories.keys();it.hasNext();) {
+                    String key=it.next();
+                    if (!key.matches("[1-9][0-9]{0,9}")) continue;
+                    categoryIds.add(key);
+                    if (categories.opt(key) instanceof String) addTag(categories.optString(key).trim());
+                }
+            }
+            JSONArray groups=item.optJSONArray("categories");
+            if (groups!=null) {
+                for (int i=0;i<groups.length();i++) {
+                    JSONObject group=groups.optJSONObject(i);
+                    if (group!=null && group.optString("id").matches("[1-9][0-9]{0,9}"))
+                        categoryIds.add(group.optString("id"));
+                }
+            }
             for (String name : new String[]{"tags","categories","subjects","terms"}) {
                 JSONArray list = item.optJSONArray(name);
                 if (list == null) continue;
                 for (int i=0; i<list.length() && tags.size()<32; i++) {
                     String tag = list.optJSONObject(i) != null ? value(list.optJSONObject(i),"","name","title")
                             : list.opt(i) instanceof String ? list.optString(i,"").trim() : "";
-                    if (!tag.isEmpty() && tag.length() <= 80 && !tags.contains(tag)) tags.add(tag);
+                    addTag(tag);
                 }
             }
+        }
+
+        private void addTag(String tag) {
+            if (!tag.isEmpty() && tag.length() <= 80 && tags.size()<32 && !tags.contains(tag)) tags.add(tag);
         }
 
         // Only presentation fields cross into the local reader. Keep IDs, hashes and URLs native.
@@ -189,7 +215,8 @@ final class SourceApi {
     Browse.Page searchPage(Session session,String query,int page,String order,String language) throws Exception {
         Map<String,String> form=new LinkedHashMap<>();
         form.put("message",query);
-        if (!language.isEmpty()) form.put("languages",language);
+        if (!language.isEmpty()) form.put("languages[0]",language);
+        if ("chinese".equals(language)) form.put("languages[1]","traditional chinese");
         form.put("page",Integer.toString(page));
         form.put("limit","50");
         if (!order.isEmpty()) form.put("order",order);
@@ -206,8 +233,8 @@ final class SourceApi {
         }
         JSONObject meta=reply.optJSONObject("pagination");
         if (meta==null) meta=reply;
-        int pages=meta.optInt("totalPages",meta.optInt("pages",-1));
-        int total=meta.optInt("total",-1);
+        int pages=meta.optInt("total_pages",meta.optInt("totalPages",meta.optInt("pages",-1)));
+        int total=meta.optInt("total_items",meta.optInt("total",-1));
         int limit=meta.optInt("limit",50);
         boolean uncertain=!meta.has("hasNext") && pages<0 && total<0;
         boolean more=meta.optBoolean("hasNext",pages>=0 ? page<pages

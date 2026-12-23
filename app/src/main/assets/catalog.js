@@ -6,7 +6,7 @@ window.catalog=(()=>{
   let lang='',category='',order='',page=1,limit=20,more=false
   const orders={'':'默认排序',popular:'最受欢迎',date:'最近添加'}
   const languages={prefer:'中文优先',zh:'仅中文','':'全部语言',en:'英语',ja:'日语',fr:'法语',de:'德语',es:'西班牙语',ru:'俄语'}
-  const labels={chinese:'中文',zh:'中文',english:'英文',en:'英文',japanese:'日文',ja:'日文',french:'法文',german:'德文',russian:'俄文',spanish:'西班牙文'}
+  const labels={chinese:'中文',zh:'中文','traditional chinese':'繁体中文',tw:'繁体中文',english:'英文',en:'英文',japanese:'日文',ja:'日文',french:'法文',german:'德文',russian:'俄文',spanish:'西班牙文'}
   const language=b=>labels[b.language?.toLowerCase()]||b.language
   const valid=v=>v && v!=='0'
   const join=values=>values.filter(valid).map(esc).join(' · ')
@@ -173,10 +173,15 @@ window.catalog=(()=>{
       if(q)connect(q)
     }
   }
-  function results(id,items,hasMore=false){
+  function results(id,items,hasMore=false,subset=false){
     if(id!==ticket||!loading)return
     stop();loading=false
     if(root.hidden)return close()
+    if(subset&&category){
+      const input=root.querySelector('.catalog-tools input')
+      input.placeholder=categoryName(category)+' · 匹配结果'
+      input.setAttribute('aria-label',input.placeholder)
+    }
     rows=items;more=hasMore
     paging();list()
   }
@@ -210,7 +215,7 @@ window.catalog=(()=>{
       `<button data-format="${f}" aria-pressed="${f===format}">${f||'全部'}<span>${f?rows.filter(b=>b.format===f).length:rows.length}</span></button>`).join(''):''
     const list=root.querySelector('.editions')
     const filtered=lang&&lang!=='prefer'
-    const empty=format?`本页没有 ${format} 版本`:filtered?'未找到所选语言的版本':page>1?'已到末页':'未找到可阅读的版本'
+    const empty=format?`本页没有 ${format} 版本`:more?'本页没有匹配的版本':filtered?'未找到所选语言的版本':page>1?'已到末页':'未找到可阅读的版本'
     list.innerHTML=visible.map(row).join('')||`<div class="empty">${icon('search')}<p>${empty}</p>
       ${more?`<button class="primary" data-turn="1">继续查找${icon('next')}</button>`:''}</div>`
     list.scrollTop=0
@@ -293,7 +298,7 @@ window.catalog=(()=>{
     if(rows.length)action()
     else {
       paging()
-      root.querySelector('.editions').innerHTML=`<div class="empty"><p>${category&&order?'原站分类排序暂不可用':'搜索失败'}</p><button class="primary" data-retry>重试</button></div>`
+      root.querySelector('.editions').innerHTML=`<div class="empty"><p>${category?'分类加载失败':'搜索失败'}</p><button class="primary" data-retry>重试</button></div>`
     }
   }
   function close(){

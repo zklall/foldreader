@@ -32,12 +32,16 @@ public class ReaderAssetsTest {
         JSONArray items = new JSONArray(script.substring(script.indexOf("const nativeCategories=[")
                 +"const nativeCategories=".length()));
         assertEquals(843,items.length());
+        java.util.Set<String> labels=new java.util.HashSet<>();
         for (int i=0;i<items.length();i++) {
             JSONArray item = items.getJSONArray(i);
             String path = item.getString(3);
             assertEquals(path,CategoryDirectory.path(path));
             assertEquals(item.getString(0),CategoryDirectory.id(path));
             assertFalse(item.getString(4).isEmpty());
+            String label=item.getString(5);
+            assertTrue(path+" needs a Chinese name",label.matches(".*[一-鿿].*"));
+            assertTrue(path+" duplicates a sibling name",labels.add(item.getString(1)+"/"+label));
         }
     }
 }

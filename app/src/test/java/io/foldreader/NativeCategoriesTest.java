@@ -8,6 +8,10 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class NativeCategoriesTest {
+    private static SourceApi.Session account() throws Exception {
+        return new SourceApi.Session("z-library.gy","1","example_key");
+    }
+
     private static final String CARD="""
         <div id="searchResultBox"><div class="book-item">
           <z-bookcard id="41" href="/book/41/a1b2c3/title" extension="EPUB" language="Chinese"
@@ -25,16 +29,19 @@ public class NativeCategoriesTest {
 
     @Test public void nativeSelectionKeepsItsIdAcrossSortFilterAndPageWithoutReloadingIndex() throws Exception {
         List<String> calls=new ArrayList<>();
-        NativeCategories source=new NativeCategories(url->{
+        SourceApi.Session session=account();
+        NativeCategories source=new NativeCategories(session,(sent,url)->{
+            assertSame(session,sent);
             calls.add(url);
-            return Jsoup.parse(calls.size()==1?CARD:CARD.replace("41","42"));
+            return Jsoup.parse("<z-dropdown onchange=\"switchSort(event, 'order')\"><label value=date checked>Recently Added</label></z-dropdown>"
+                    +(calls.size()==1?CARD:CARD.replace("41","42")));
         });
         JSONArray choices=CategoryDirectory.parse(Jsoup.parse(INDEX));
         assertEquals("123",choices.getJSONObject(1).getString("parent"));
         String selected=choices.getJSONObject(1).getString("path");
         Browse.Request req=new Browse.Request("",selected,"date",1,10,"zh");
         Browse.Page page=new Browse(req).categoryPage(req,source);
-        String first="https://z-library.biz/category/825/Science-Fiction-Dystopian-Fiction?order=date&languages%5B%5D=chinese";
+        String first="https://z-library.gy/category/825/Science-Fiction-Dystopian-Fiction?order=date&languages%5B%5D=chinese&languages%5B%5D=traditional%20chinese";
         assertEquals(List.of(first,first+"&page=2"),calls);
         assertEquals(2,page.books.size());
         assertFalse(page.more);
@@ -63,7 +70,7 @@ public class NativeCategoriesTest {
         assertEquals("50",choices.getJSONObject(3).getString("parent"));
         assertEquals("/category/63/stories",choices.getJSONObject(3).getString("path"));
         Browse.Request req=new Browse.Request("","/category/22/Science-Fiction","popular",1,20,"prefer");
-        assertEquals("https://z-library.biz/category/22/Science-Fiction?order=popular",NativeCategories.url(req,1));
+        assertEquals("https://z-library.gy/category/22/Science-Fiction?order=popular",NativeCategories.url(account(),req,1));
         for (String bad: List.of("science-fiction","/category/1/../other","/category/1/%2e%2e","/category/1/%2fother",
                 "//bad.invalid/category/825/z","/category/1/test?order=date","https://evil.invalid/category/1/ok"))
             assertThrows(IllegalArgumentException.class,()->new Browse.Request("",bad,"date",1,20));
@@ -100,7 +107,7 @@ public class NativeCategoriesTest {
     }
 
     @Test public void failedOrderedRequestCannotBecomeKeywordOrUnsortedResults() throws Exception {
-        NativeCategories source=new NativeCategories(url->{throw new IOException("offline");});
+        NativeCategories source=new NativeCategories(account(),(sent,url)->{throw new IOException("offline");});
         Browse.Request req=new Browse.Request("","/category/123/Science-Fiction","popular",1,20);
         assertThrows(IOException.class,()->new Browse(req).categoryPage(req,source));
         assertThrows(IOException.class,()->NativeCategories.parse(Jsoup.parse(
@@ -108,8 +115,58 @@ public class NativeCategoriesTest {
         assertThrows(IOException.class,()->NativeCategories.parse(Jsoup.parse("<title>Checking your browser</title>"),1,"date"));
     }
 
+    @Test public void authenticatedRequestNeverForwardsSessionToAnotherOrigin() throws Exception {
+        var session=account();
+        String url="https://z-library.gy/category/825?order=popular&languages%5B%5D=chinese&page=2";
+        var outgoing=AccountCatalogPage.request(session,url).request();
+        assertEquals(session.cookies(),outgoing.header("Cookie"));
+        assertFalse(outgoing.followRedirects());
+        assertEquals(url,outgoing.url().toString());
+        assertEquals(url.replace("825?", "825/Dystopian-Fiction?"),
+                AccountCatalogPage.redirect(url,"/category/825/Dystopian-Fiction?order=date"));
+        for(String target:List.of("https://z-library.biz/category/825","https://z-library.qa/category/825",
+                "http://z-library.gy/category/825","https://example.invalid/category/825",
+                "https://z-library.gy:444/category/825","https://z-library.gy/category/825/../1")) {
+            assertThrows(IOException.class,()->AccountCatalogPage.request(session,target));
+            assertThrows(IOException.class,()->AccountCatalogPage.redirect(url,target));
+        }
+        assertThrows(IOException.class,()->AccountCatalogPage.redirect(url,"/category/34"));
+        assertThrows(AccountCatalogPage.WebUnavailable.class,()->AccountCatalogPage.redirect(url,"/login?redirectUrl=x"));
+    }
+
+    @Test public void categoryContentMustMatchRequestedId() throws Exception {
+        var req=new Browse.Request("","/category/825/Dystopian-Fiction","",1,20);
+        var other=new NativeCategories(account(),(s,url)->Jsoup.parse(
+                "<form id=searchForm action='/category/34/Science-Fiction/s/'></form>"+CARD));
+        assertThrows(IOException.class,()->other.load(req,1));
+        var same=new NativeCategories(account(),(s,url)->Jsoup.parse(
+                "<form id=searchForm action='/category/825/Dystopian-Fiction/s/'></form>"+CARD));
+        assertEquals(1,same.load(req,1).books.size());
+    }
+
+    @Test public void onlyVerifiedSortAndChineseEditionsReachTheReader() throws Exception {
+        String control="<z-dropdown onchange=\"switchSort(event, 'order')\"><label value=popular checked>Most Popular</label>"
+                +"<label value=date>Recently Added</label></z-dropdown>";
+        String html=control+"<div id=searchResultBox>";
+        int i=0;
+        for(String lang:List.of("English","Traditional Chinese","Chinese","Japanese","tw","")) {
+            html+="<z-bookcard id='"+(++i)+"' language='"+lang+"' title='Book' extension=epub></z-bookcard>";
+        }
+        var doc=Jsoup.parse(html+"</div><script>var pagerOptions={pagesTotal:1}</script>");
+        var req=new Browse.Request("","/category/825/Dystopian-Fiction","popular",1,20,"zh");
+        var result=new Browse(req).categoryPage(req,new NativeCategories(account(),(session,url)->doc));
+        assertEquals(3,result.books.size());
+        assertEquals("2",result.books.get(0).id);
+        assertEquals("3",result.books.get(1).id);
+        assertEquals("5",result.books.get(2).id);
+        assertThrows(IOException.class,()->NativeCategories.parse(doc,1,"date"));
+        assertThrows(IOException.class,()->NativeCategories.parse(Jsoup.parse(CARD),1,"popular"));
+        assertThrows(IOException.class,()->NativeCategories.parse(
+                Jsoup.parse(control.replace("value=popular checked","value=popular").replace("value=date","value=date checked")+CARD),1,"popular"));
+    }
+
     @Test public void publicBookReferenceRequiresConfirmationFromAccountService() throws Exception {
-        SourceApi.Book listing=NativeCategories.parse(Jsoup.parse(CARD),1,"date").books.get(0);
+        SourceApi.Book listing=NativeCategories.parse(Jsoup.parse(CARD),1,"").books.get(0);
         SourceApi.Session account=new SourceApi.Session("z-library.gy","1","example_key");
         SourceApi api=new SourceApi((host,path,form,session)->{
             assertSame(account,session);

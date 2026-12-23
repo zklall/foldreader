@@ -19,6 +19,7 @@ import java.util.zip.*;
 import static java.nio.charset.StandardCharsets.*;
 
 final class Books {
+    static final String INDEX = "annotations-v2";
     private static final int MB = 1024 * 1024;
     private static final int MAX_FILE = 150 * MB;
     private final File dir;
@@ -214,9 +215,38 @@ final class Books {
         return value;
     }
 
+    private final Map<String,EpubSpacing> stylesheets=new HashMap<>();
+    private int styleBytes;
+
+    private void styles(ZipFile zip,String file,Document doc,EpubSpacing spacing) {
+        int count=0;
+        for (Element element:doc.select("style,link[rel~=^stylesheet$][href]")) {
+            if (++count>32) break;
+            if (element.normalName().equals("style")) {
+                spacing.stylesheet(element.data());
+                continue;
+            }
+            try {
+                String href=element.attr("href");
+                if (URI.create(href.replace(" ","%20")).isAbsolute() || href.startsWith("//")) continue;
+                String key=path(file,href);
+                EpubSpacing sheet=stylesheets.get(key);
+                if (sheet==null) {
+                    if (styleBytes>=4*MB || stylesheets.size()>=256) continue;
+                    String css=decode(read(zip,key,512*1024));
+                    styleBytes+=css.length()*2;
+                    sheet=new EpubSpacing();
+                    sheet.stylesheet(css);
+                    stylesheets.put(key,sheet);
+                }
+                spacing.include(sheet);
+            } catch (IOException | IllegalArgumentException ignored) { /* Optional local stylesheet. */ }
+        }
+    }
+
     private Document page(ZipFile zip, String file) throws IOException {
         Document doc = Jsoup.parse(decode(read(zip,file,4*MB)));
-        doc.select("script,style,iframe,noscript").remove();
+        doc.select("script,iframe,noscript").remove();
         for (Element obj : doc.select("object")) {
             String fallback = Glyphs.character(obj);
             String data = obj.attr("data");
@@ -229,18 +259,20 @@ final class Books {
         return doc;
     }
 
-    // v1.9 and earlier have only a notes file. Rebuild the combined index once from
-    // the local original, keeping the previous notes as a fallback on failure.
+    // Rebuild only the annotation index on first open after an upgrade. Keep old
+    // indexes available when the original is missing or its text cannot be verified.
     static synchronized InputStream notes(File dir) throws Exception {
-        File index = new File(dir,"annotations");
+        File index = new File(dir,INDEX);
         if (!index.isFile()) {
             JSONObject info = new JSONObject(new String(Files.readAllBytes(new File(dir,"info").toPath()), UTF_8));
             if (!"EPUB".equals(info.optString("format"))) throw new IOException();
             try {
                 new Books(dir).epub(new File(dir,"source"),info,true);
             } catch (Exception error) {
-                File legacy = new File(dir,"notes");
-                if (legacy.isFile()) return new FileInputStream(legacy);
+                for (String name:List.of("annotations","notes")) {
+                    File legacy = new File(dir,name);
+                    if (legacy.isFile()) return new FileInputStream(legacy);
+                }
                 throw error;
             }
         }
@@ -250,6 +282,8 @@ final class Books {
     private void epub(File original, JSONObject meta, boolean indexOnly) throws Exception {
         Footnotes notes = new Footnotes();
         JSONArray glyphs = new JSONArray();
+        JSONArray gaps = new JSONArray();
+        Books styles = new Books(dir);
         Books vectors = new Books(dir); // Keep optional glyphs out of the original extraction budget.
         Map<String,String> svgCache = new HashMap<>();
         try (ZipFile zip = new ZipFile(original)) {
@@ -270,7 +304,10 @@ final class Books {
                 String href = items.get(ref.attr("idref"));
                 if (href == null) continue;
                 String file = path(opf, href);
+                EpubSpacing spacing=new EpubSpacing();
                 Document doc = page(zip,file);
+                styles.styles(zip,file,doc,spacing);
+                doc.select("style").remove();
                 String label = doc.select("h1,h2,h3").first() == null ? doc.title() :
                         doc.select("h1,h2,h3").first().text();
                 if (label.isEmpty()) label = "第 " + (chapters.length() + 1) + " 节";
@@ -299,6 +336,7 @@ final class Books {
                 for (Element block : doc.select("br,p,div,li,blockquote,h1,h2,h3,h4,tr"))
                     block.after(new org.jsoup.nodes.TextNode("\n"));
                 String text = Footnotes.plain(doc.body());
+                spacing.collect(doc.body(),total,text,gaps);
                 inline.collect(doc.body(),total,text,glyphs);
                 notes.collect(file,doc.body(),total,text);
                 if (indexOnly) total+=text.length();
@@ -309,10 +347,11 @@ final class Books {
                 if (indexOnly && total!=meta.optInt("length")) throw new IOException("EPUB 正文长度不匹配");
                 JSONArray index = notes.resolve(file->targets.page(zip,file));
                 for (int i=0; i<glyphs.length(); i++) index.put(glyphs.get(i));
+                for (int i=0; i<gaps.length(); i++) index.put(gaps.get(i));
                 File temp = File.createTempFile("notes-", ".tmp", dir);
                 try {
                     Files.write(temp.toPath(),index.toString().getBytes(UTF_8));
-                    Files.move(temp.toPath(),new File(dir,"annotations").toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                    Files.move(temp.toPath(),new File(dir,INDEX).toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE);
                 } finally { temp.delete(); }
             } catch (Exception e) {
                 if (indexOnly) throw e; // A missing optional index must not block a new import.

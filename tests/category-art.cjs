@@ -49,6 +49,16 @@ const original=process.argv[2]?JSON.parse(fs.readFileSync(process.argv[2])):null
       assert.deepEqual(keys.slice(0,6),front)
       assert.equal(await p.locator('#directory-list [data-key="825"]').count(),0)
       await fits('.dir-row')
+      await p.click('#directory-list [data-key="11"]')
+      const detective='#directory-list [data-key="205"]'
+      assert.equal(await p.locator(detective).innerText(),'侦探小说与犯罪小说')
+      await fits('.dir-row')
+      await shot('mystery-'+width)
+      for(const term of ['侦探小说','Detective & Crime Fiction']){
+        await p.fill('#dir-filter',term)
+        assert.equal((await p.locator(detective).textContent()).trim(),'犯罪、惊悚与悬疑 · 侦探小说与犯罪小说')
+      }
+      await p.click('[data-act=upDirectory]')
       await p.click('#directory-list [data-key="34"]')
       const sub=await art('.dir-row')
       assert.equal(sub[0],'orbit')
@@ -66,6 +76,7 @@ const original=process.argv[2]?JSON.parse(fs.readFileSync(process.argv[2])):null
       const itemById=new Map(rows.map(item=>[item.id,item]))
       const siblings=new Map()
       for(const item of rows){
+        if(!/[一-鿿]/.test(item.label)||sourceDirectory.nameOf(item.path)!==item.label)throw Error('Missing Chinese label for '+item.name)
         if(item.parent&&!itemById.has(item.parent))throw Error('Missing parent for '+item.name)
         if(!categoryArt.has(item.art))throw Error('Missing painting for '+item.name)
         const svg=sourceDirectory.artFor(item.path)

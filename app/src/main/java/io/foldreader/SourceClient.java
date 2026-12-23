@@ -26,8 +26,7 @@ final class SourceClient {
     private static final ExecutorService DETAILS = Executors.newSingleThreadExecutor();
     private volatile Batch batch;
     private Browse cursor;
-    private final PublicCatalogPage publicPages;
-    private final NativeCategories categories;
+    private final CategoryMatches matches;
     private static final class Batch {
         final int ticket;
         final AtomicReferenceArray<SourceApi.Book> books;
@@ -48,8 +47,7 @@ final class SourceClient {
     SourceClient(MainActivity activity, Consumer<String> js) {
         this.activity = activity;
         this.account = new SourceAccount(activity);
-        publicPages=new PublicCatalogPage(activity);
-        categories=new NativeCategories(publicPages);
+        matches=new CategoryMatches(()->activity.getAssets().open("categories.js"));
         this.js = js;
     }
 
@@ -60,7 +58,7 @@ final class SourceClient {
         dialog = null;
     }
 
-    void close() { generation++; publicPages.cancel(); batch = null; cursor = null; dismiss(); }
+    void close() { generation++; batch = null; cursor = null; dismiss(); }
 
     void clear() {
         activity.runOnUiThread(() -> {
@@ -192,27 +190,23 @@ final class SourceClient {
                 +request.page+","+request.limit+","+JSONObject.quote(request.language)+")");
         BaseActivity.IO.execute(() -> {
             try {
+                JSONArray saved = temporary == null ? account.read() : null;
+                SourceApi.Session session = session(saved);
                 Browse.Page page;
-                if (request.directory()) {
-                    page=current.categoryPage(request,categories);
-                } else {
-                    JSONArray saved = temporary == null ? account.read() : null;
-                    SourceApi.Session session = session(saved);
-                    try {
-                        page=current.read(request,n->api.searchPage(session,request.query,n,request.order,request.apiLanguage()));
-                    } catch (SourceApi.Unavailable | SourceApi.Rejected | java.net.UnknownHostException
-                             | java.net.SocketTimeoutException | java.net.ConnectException e) {
-                        if (saved == null || job != generation) throw e;
-                        if (!(e instanceof SourceApi.Rejected)) progress(job,job,-1,"switch",0,0);
-                        String host = e instanceof SourceApi.Rejected ? session.host : api.available(session.host);
-                        if (job != generation) return;
-                        progress(job,job,-1,"login",0,0);
-                        SourceApi.Session renewed = api.login(host,saved.getString(0),saved.getString(1));
-                        if (job != generation) return;
-                        account.save(saved.getString(0),saved.getString(1),renewed);
-                        progress(job,job,-1,"search",0,0);
-                        page=current.read(request,n->api.searchPage(renewed,request.query,n,request.order,request.apiLanguage()));
-                    }
+                try {
+                    page=current.search(request,api,session,matches);
+                } catch (SourceApi.Unavailable | SourceApi.Rejected | java.net.UnknownHostException
+                         | java.net.SocketTimeoutException | java.net.ConnectException e) {
+                    if (saved == null || job != generation) throw e;
+                    if (!(e instanceof SourceApi.Rejected)) progress(job,job,-1,"switch",0,0);
+                    String host = e instanceof SourceApi.Rejected ? session.host : api.available(session.host);
+                    if (job != generation) return;
+                    progress(job,job,-1,"login",0,0);
+                    SourceApi.Session renewed = api.login(host,saved.getString(0),saved.getString(1));
+                    if (job != generation) return;
+                    account.save(saved.getString(0),saved.getString(1),renewed);
+                    progress(job,job,-1,"search",0,0);
+                    page=current.search(request,api,renewed,matches);
                 }
                 Batch result = new Batch(job,page.books);
                 JSONArray rows = new JSONArray();
@@ -220,7 +214,7 @@ final class SourceClient {
                 boolean more=page.more;
                 finish(job, () -> {
                     batch = result;
-                    js.accept("catalog.results("+job+","+rows+","+more+")");
+                    js.accept("catalog.results("+job+","+rows+","+more+","+current.matchedSubset()+")");
                 });
             } catch (Exception e) { failure(job,job,e); }
         });

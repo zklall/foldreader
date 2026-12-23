@@ -273,7 +273,7 @@ async function load(pos,fromEnd=false){
       if(request!==version)return
       const firstRef=next
       while(before(part.start+part.size))next++
-      const {text,notes,source}=restoreGlyphs(raw,part.start,annotations.slice(firstRef,next))
+      const {text,notes,source,gaps}=restoreGlyphs(raw,part.start,annotations.slice(firstRef,next))
       let cursor=0
       const section=document.createElement('section')
       if(part.name!==b.chapters[i-1]?.name&&part.name!==b.title&&!text.startsWith(part.name)){
@@ -298,7 +298,15 @@ async function load(pos,fromEnd=false){
         } else p.textContent=line.trim()
         if(p.textContent||p.firstChild){
           const start=offset+line.length-line.trimStart().length
-          p.dataset.offset=source(start)
+          const at=source(start)
+          p.dataset.offset=at
+          const gap=gaps.get(at)
+          if(gap && section.querySelector('p')){
+            // Collapsible margins disappear at a column break. No spacer nodes or empty pages.
+            const lines=Math.min(6,Math.max(0,Number(gap.gap)||0))
+            const em=Math.min(12,Math.max(0,Number(gap.em)||0))
+            p.style.marginTop='min(30vh, max('+em+'em, calc(.6em + '+lines+'em * var(--leading))))'
+          }
           p.sourceAt=index=>source(start+index)
           section.append(p)
         }

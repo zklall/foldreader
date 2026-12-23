@@ -22,7 +22,7 @@ const assets=__dirname+'/../app/src/main/assets/'
           catalog.results(id-1,[],false)
           catalog.results(id,Array.from({length:limit},(_,i)=>({
             title:'山水集 '+((page-1)*limit+i+1),author:'佚名',format:'EPUB',resolved:!category
-          })),page<3)
+          })),page<3,Boolean(category && order))
         },
         sourceDetails(id,i){catalog.details(id,i,{},true)}
       }
@@ -74,6 +74,7 @@ const assets=__dirname+'/../app/src/main/assets/'
     await snap('category-order')
     await click('[data-value=popular]')
     assert.deepEqual(await last(),['',false,'/category/34','popular',1,20,false,'prefer'])
+    assert.equal(await p.getAttribute('.catalog-tools input','placeholder'),'科幻 · 匹配结果')
     await click('[data-turn="1"]')
     assert.deepEqual(await last(),['',false,'/category/34','popular',2,20,true,'prefer'])
     await click('[data-menu=order]')
@@ -108,6 +109,7 @@ const assets=__dirname+'/../app/src/main/assets/'
     assert.equal((await last())[0],'山水集 1')
     await back()
     await search('海底两万里')
+    assert.doesNotMatch(await p.getAttribute('.catalog-tools input','placeholder'),/匹配结果/)
     await click('[data-menu=order]')
     await snap('sort')
     await click('[data-value=date]')
@@ -175,6 +177,16 @@ const assets=__dirname+'/../app/src/main/assets/'
     assert.equal(await p.innerText('.recent-list button'),'反乌托邦小说')
     await click('[data-act=repeatSearch][data-index="0"]')
     assert.equal((await last())[2],'/category/825/Dystopian-Fiction')
+    await back()
+    await p.evaluate(()=>{
+      state.recent=[{q:'',category:'/category/807/Chinese-History',name:'Chinese History'}]
+      save()
+    })
+    await start()
+    assert.equal(await p.innerText('.recent-list button'),'中国史')
+    await click('[data-act=repeatSearch][data-index="0"]')
+    assert.equal((await last())[2],'/category/807/Chinese-History')
+    assert.equal(await p.getAttribute('.catalog-tools input','placeholder'),'中国史')
     await back()
     await p.evaluate(()=>localStorage.clear())
     await start()

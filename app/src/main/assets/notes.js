@@ -13,9 +13,13 @@ async function readNotes(book){
 }
 // Keep positions in the original UTF-16 text. Only the display string changes.
 function restoreGlyphs(raw,offset,refs){
-  const notes=[],changes=[]
+  const notes=[],changes=[],gaps=new Map()
   let cursor=0,text=''
   for(const ref of refs){
+    if('gap' in ref){
+      gaps.set(ref.at,ref)
+      continue
+    }
     const at=ref.at-offset
     if(at<cursor||!raw.startsWith(ref.mark,at))continue
     const display=offset+text.length+at-cursor
@@ -43,7 +47,7 @@ function restoreGlyphs(raw,offset,refs){
     const c=changes[lo-1]
     return pos<c.end?c.source:pos+c.shift
   }
-  return {text:text+raw.slice(cursor),notes,source}
+  return {text:text+raw.slice(cursor),notes,source,gaps}
 }
 function appendText(p,line,offset,refs){
   let start=0
