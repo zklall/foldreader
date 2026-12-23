@@ -225,10 +225,19 @@ details[open] .next{transform:rotate(90deg)}
 .spread #flow{columns:2;column-rule:1px solid #8e907a33}
 #flow section+section{break-before:column}
 #flow p{margin:0 0 .6em;text-indent:2em;orphans:1;widows:1}
+#flow p.chapter-heading{text-indent:0;break-inside:avoid;break-after:avoid;margin:min(30vh,var(--above)) 0 min(20vh,var(--below))}
+/* Keep the opening space at a column boundary without adding a blank paragraph. */
+#flow p.chapter-heading:first-child{margin-top:0;padding-top:min(30vh,var(--above))}
 #flow h2{font-size:1.3em;text-align:center;margin:0 0 1em;break-after:avoid}
 #flow img{display:block;width:100%;height:48vh;max-height:100%;object-fit:contain;break-inside:avoid}
 #flow img.inline-glyph{display:inline-block;width:1em;height:1em;vertical-align:-.12em;text-indent:0}
 #reader[data-theme=night] #flow img.inline-glyph{filter:invert(1)}
+#reader:not(.locked) .illustration{cursor:zoom-in;user-select:none}
+#illustration{position:fixed;inset:var(--cut-top,0px) 0 var(--cut-bottom,0px);margin:0;padding:0;border:0;
+  width:100%;height:calc(100% - var(--cut-top,0px) - var(--cut-bottom,0px));max-width:none;max-height:none;
+  background:var(--paper);overflow:hidden;touch-action:none;user-select:none;cursor:zoom-out;outline:none}
+#illustration::backdrop{background:var(--paper)}
+#illustration img{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
 #flow.pdf{display:grid;grid-template-columns:1fr;gap:var(--gap);grid-template-rows:100%}
 .spread #flow.pdf{grid-template-columns:repeat(2,minmax(0,1fr))}
 #flow.pdf img{height:100%}

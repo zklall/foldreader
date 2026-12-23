@@ -20,6 +20,8 @@ function readerInsets(top,bottom,upper,lower){
   document.body.style.setProperty('--system-bottom',px(bottom)+'px')
   if(cutTop===px(upper)&&cutBottom===px(lower))return
   cutTop=px(upper);cutBottom=px(lower)
+  reader.style.setProperty('--cut-top',cutTop+'px')
+  reader.style.setProperty('--cut-bottom',cutBottom+'px')
   if(current)resizeReader()
 }
 const locked=()=>reader.classList.contains('locked')
@@ -35,7 +37,7 @@ function applyPaper(){
   Device.readerPaper?.(parseInt(paper.slice(1),16),!!current)
 }
 function closeBook(){
-  closeNote();bookNotes=null
+  closeIllustration();closeNote();bookNotes=null
   request++;current=null;loaded=false;dismiss()
   applyPaper()
   setImmersive(false)
@@ -44,7 +46,7 @@ function closeBook(){
   render()
 }
 function openBook(b,pos){
-  closeNote();bookNotes=readNotes(b)
+  closeIllustration();closeNote();bookNotes=readNotes(b)
   current=b;loaded=false;dismiss()
   reader.classList.toggle('reflow',!isPdf())
   applyPaper()
@@ -144,6 +146,7 @@ function bindGestures(pane){
   }
   pane.onclick=e=>{
     if(!readingArea(e.target)||!getSelection().isCollapsed||visualViewport.scale>1.05)return
+    if(!locked()&&e.target.matches('#flow .illustration'))return openIllustration(e.target)
     const bounds=pane.getBoundingClientRect()
     const x=(e.clientX-bounds.left)/bounds.width
     if(locked())physicalTurn(x<.5?-1:1)
@@ -249,6 +252,19 @@ function groups(chapters){
   }
   return result
 }
+// Use the same paragraph node and source coordinates as ordinary lines so that
+// headings participate in pagination and bookmarks without inserting extra text.
+function chapterHeading(p,h){
+  p.className='chapter-heading'
+  p.setAttribute('role','heading')
+  p.setAttribute('aria-level',h.heading)
+  p.style.fontSize=h.scale+'em'
+  p.style.fontWeight=h.weight
+  p.style.textAlign=h.align
+  p.style.lineHeight=h.leading
+  p.style.setProperty('--above',h.above+'em')
+  p.style.setProperty('--below',h.below+'em')
+}
 async function load(pos,fromEnd=false){
   const version=++request
   loaded=false;size()
@@ -273,10 +289,11 @@ async function load(pos,fromEnd=false){
       if(request!==version)return
       const firstRef=next
       while(before(part.start+part.size))next++
-      const {text,notes,source,gaps}=restoreGlyphs(raw,part.start,annotations.slice(firstRef,next))
+      const {text,notes,source,gaps,headings}=restoreGlyphs(raw,part.start,annotations.slice(firstRef,next))
       let cursor=0
       const section=document.createElement('section')
-      if(part.name!==b.chapters[i-1]?.name&&part.name!==b.title&&!text.startsWith(part.name)){
+      const hasHeading=headings.has(source(part.start+text.length-text.trimStart().length))
+      if(!hasHeading&&part.name!==b.chapters[i-1]?.name&&part.name!==b.title&&!text.startsWith(part.name)){
         const title=document.createElement('h2')
         title.textContent=part.name
         section.append(title)
@@ -293,6 +310,9 @@ async function load(pos,fromEnd=false){
           appendText(inline?previous:p,line.trim(),offset+line.length-line.trimStart().length,notes.slice(first,cursor))
         }else if(/^\[\[image\d+\]\]$/.test(line)){
           const img=document.createElement('img')
+          img.className='illustration'
+          img.alt='插图'
+          img.draggable=false
           img.src=`/${b.id}/${line.slice(2,-2)}`
           p.append(img)
         } else p.textContent=line.trim()
@@ -300,12 +320,14 @@ async function load(pos,fromEnd=false){
           const start=offset+line.length-line.trimStart().length
           const at=source(start)
           p.dataset.offset=at
+          const heading=headings.get(at)
+          if(heading)chapterHeading(p,heading)
           const gap=gaps.get(at)
           if(gap && section.querySelector('p')){
             // Collapsible margins disappear at a column break. No spacer nodes or empty pages.
             const lines=Math.min(6,Math.max(0,Number(gap.gap)||0))
             const em=Math.min(12,Math.max(0,Number(gap.em)||0))
-            p.style.marginTop='min(30vh, max('+em+'em, calc(.6em + '+lines+'em * var(--leading))))'
+            p.style.marginTop='min(30vh, max(var(--above,0em), '+em+'em, calc(.6em + '+lines+'em * var(--leading))))'
           }
           p.sourceAt=index=>source(start+index)
           section.append(p)

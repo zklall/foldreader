@@ -3,7 +3,7 @@
 async function readNotes(book){
   if(book.format!=='EPUB')return []
   try{
-    const response=await fetch('/'+book.id+'/notes')
+    const response=await fetch('/'+book.id+'/notes',{cache:'no-store'})
     const refs=response.ok?await response.json():[]
     if(!Array.isArray(refs))return []
     // An inserted character can share a source offset with the following note.
@@ -13,9 +13,13 @@ async function readNotes(book){
 }
 // Keep positions in the original UTF-16 text. Only the display string changes.
 function restoreGlyphs(raw,offset,refs){
-  const notes=[],changes=[],gaps=new Map()
+  const notes=[],changes=[],gaps=new Map(),headings=new Map()
   let cursor=0,text=''
   for(const ref of refs){
+    if('heading' in ref){
+      headings.set(ref.at,ref)
+      continue
+    }
     if('gap' in ref){
       gaps.set(ref.at,ref)
       continue
@@ -47,7 +51,7 @@ function restoreGlyphs(raw,offset,refs){
     const c=changes[lo-1]
     return pos<c.end?c.source:pos+c.shift
   }
-  return {text:text+raw.slice(cursor),notes,source,gaps}
+  return {text:text+raw.slice(cursor),notes,source,gaps,headings}
 }
 function appendText(p,line,offset,refs){
   let start=0

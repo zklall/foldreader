@@ -375,6 +375,7 @@ document.addEventListener('click',e=>{
   }
 })
 function back(){
+  if(closeIllustration())return
   if(locked()){
     reader.querySelector('[data-act=unlock] .i').animate(
       [{opacity:1},{opacity:.3},{opacity:1}],{duration:360,iterations:2})

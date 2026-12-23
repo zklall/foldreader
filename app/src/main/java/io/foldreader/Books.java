@@ -19,7 +19,7 @@ import java.util.zip.*;
 import static java.nio.charset.StandardCharsets.*;
 
 final class Books {
-    static final String INDEX = "annotations-v2";
+    static final String INDEX = "annotations-v3";
     private static final int MB = 1024 * 1024;
     private static final int MAX_FILE = 150 * MB;
     private final File dir;
@@ -269,7 +269,7 @@ final class Books {
             try {
                 new Books(dir).epub(new File(dir,"source"),info,true);
             } catch (Exception error) {
-                for (String name:List.of("annotations","notes")) {
+                for (String name:List.of("annotations-v2","annotations","notes")) {
                     File legacy = new File(dir,name);
                     if (legacy.isFile()) return new FileInputStream(legacy);
                 }

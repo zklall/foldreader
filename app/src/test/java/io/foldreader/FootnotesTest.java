@@ -32,6 +32,12 @@ public class FootnotesTest {
             entry(out,"OPS/intro.xhtml","<p>序</p>");
             entry(out,"OPS/text/ch.xhtml",body);
             entry(out,"OPS/pin.png","image");
+            entry(out,"OPS/titles.css","""
+                h2 { font-size:1.5em; text-align:center; font-weight:normal; margin:2em 0; }
+                .h21 { font-size:1.3em; padding-top:6em; background:url(ignored.png); }
+                .calibre4 { font-size:1.375em; font-weight:bold; text-align:center; margin:1em 0; }
+                .contenttitle1 { font-size:1.66667em; font-weight:800; text-align:center; margin:1em 0; line-height:1.5em; }
+                """);
             entry(out,"OPS/book.css","/* spacer */ .break {margin-bottom: 30pt}");
             entry(out,"OPS/glyph.svg","<svg><text>姦</text></svg>");
             entry(out,"OPS/chart.svg","<svg><text>甲</text><text>乙</text></svg>");
@@ -162,13 +168,65 @@ public class FootnotesTest {
         assertEquals(raw,read(dir,"part0")+read(dir,"part1"));
     }
 
+    @Test public void preservesSourceChapterTypographyAndLeavesBodyUntouched() throws Exception {
+        File dir=book("""
+            <head><link rel="stylesheet" href="../titles.css"/></head>
+            <body><h2 class="h21"><span>第十章</span></h2>
+            <p>第一段。</p><p>第二段。</p>
+            <h1 class="calibre4">第十一章</h1><p>第三段。</p>
+            <p class="contenttitle1"><a id="chapter12"></a>第十二章</p><p>第四段。</p>
+            <p>第十三章的故事还没开始。</p></body>
+            """);
+        String text=read(dir,"part0")+read(dir,"part1");
+        JSONArray index=new JSONArray(read(dir,Books.INDEX));
+        assertEquals(index.toString(),3,index.length());
+        String[] titles={"第十章","第十一章","第十二章"};
+        int[] level={2,1,2}, weight={400,700,800};
+        double[] scale={1.3,1.375,1.66667}, top={8,1,1}, bottom={2,1,1};
+        for(int i=0;i<titles.length;i++) {
+            JSONObject h=index.getJSONObject(i);
+            assertEquals(text.indexOf(titles[i]),h.getInt("at"));
+            assertEquals(level[i],h.getInt("heading"));
+            assertEquals(scale[i],h.getDouble("scale"),.00001);
+            assertEquals(weight[i],h.getInt("weight"));
+            assertEquals("center",h.getString("align"));
+            assertEquals(top[i],h.getDouble("above"),.001);
+            assertEquals(bottom[i],h.getDouble("below"),.001);
+        }
+        assertEquals(1.5,index.getJSONObject(2).getDouble("leading"),.001);
+    }
+
+    @Test public void headingUpgradeKeepsPartsAndFallsBackToLastReleaseIndex() throws Exception {
+        File dir=book("<p style='font-size:140%;font-weight:bold'>第十章</p><p>夜晚①。</p>");
+        String before=read(dir,"info"),raw=read(dir,"part1"),index=read(dir,Books.INDEX);
+        JSONObject title=new JSONArray(index).getJSONObject(0);
+        assertEquals(1,title.getInt("at"));
+        assertEquals(1.4,title.getDouble("scale"),.001);
+        File previous=new File(dir,"annotations-v2");
+        Files.write(previous.toPath(),"[]".getBytes(UTF_8));
+        Files.delete(new File(dir,Books.INDEX).toPath());
+        try(InputStream updated=Books.notes(dir)){
+            assertEquals(index,new String(updated.readAllBytes(),UTF_8));
+        }
+        assertEquals(before,read(dir,"info"));
+        assertEquals(raw,read(dir,"part1"));
+        Files.delete(new File(dir,Books.INDEX).toPath());
+        Files.delete(new File(dir,"source").toPath());
+        try(InputStream fallback=Books.notes(dir)){
+            assertEquals("[]",new String(fallback.readAllBytes(),UTF_8));
+        }
+    }
+
     @Test public void ordinaryLinksAndMissingNotesStayPlainText() throws Exception {
         File dir=book("""
             <p><a href="#chapter">下一章</a><a href="#missing">①</a>
             <a href="https://example.org/x#fn2">[2]</a>
             <a href="bad%#note1">[3]</a></p><h2 id="chapter">下一章</h2>
             """);
-        assertEquals("[]",read(dir,Books.INDEX));
+        JSONArray index=new JSONArray(read(dir,Books.INDEX));
+        assertEquals(1,index.length());
+        assertEquals(2,index.getJSONObject(0).getInt("heading"));
+        assertFalse(index.getJSONObject(0).has("mark"));
         assertTrue(read(dir,"part1").contains("①"));
     }
 
